@@ -260,9 +260,8 @@ function getCustomerReachFiveExtProfile(thatCustomer) {
 /**
  * @function
  * @description Merges the profile that a social login created into the profile the customer is
- * linked to, with the Management API: deleting the social profile removes its identities, which
- * are then added to the profile. Purse Identity refuses an identity that another profile still
- * holds, hence this order. A failure is logged and does not block the login.
+ * linked to, with the merge of the Management API. The profile of the customer is kept and
+ * receives the social identities of the other one. A failure is logged and does not block the login.
  * @param {string} socialProfileId Purse Identity profile created by the social login
  * @param {string} profileId Purse Identity profile the customer is linked to
  * @return {boolean} true when the profiles were merged
@@ -276,7 +275,7 @@ function mergeSocialProfile(socialProfileId, profileId) {
         return false;
     }
 
-    // The DeleteUser webhook deletes the customer of a deleted profile.
+    // The merge removes the social profile, and the DeleteUser webhook deletes the customer of a deleted profile.
     var CustomerMgr = require('dw/customer/CustomerMgr');
     var linkedCustomerProfile = CustomerMgr.getExternallyAuthenticatedCustomerProfile(reachFiveHelper.getReachFiveProviderId(), socialProfileId);
     if (linkedCustomerProfile) {
@@ -310,26 +309,27 @@ function mergeSocialProfile(socialProfileId, profileId) {
         return false;
     }
 
-    var deletion = reachFiveService.deleteManagementUser(managementToken.token, socialProfileId);
-    if (!deletion.ok) {
-        LOGGER.error('Social profile {0} not merged into {1}: cannot delete it: {2}', socialProfileId, profileId, deletion.errorMessage);
+    // The first profile is kept: the profile of the customer.
+    var mergeResult = reachFiveService.mergeManagementUsers(managementToken.token, profileId, socialProfileId, 'id,identities{user_id,provider,provider_variant}');
+    if (!mergeResult.ok) {
+        LOGGER.error('Social profile {0} not merged into {1}: {2}', socialProfileId, profileId, mergeResult.errorMessage);
         return false;
     }
 
-    var merged = true;
-    identities.forEach(function (identity) {
-        var addition = reachFiveService.addManagementIdentity(managementToken.token, profileId, {
-            provider: identity.provider,
-            provider_variant: identity.provider_variant,
-            user_id: identity.user_id
-        });
-        if (!addition.ok) {
-            merged = false;
-            LOGGER.error('Identity {0} of deleted social profile {1} not added to {2}: {3}', identity.provider, socialProfileId, profileId, addition.errorMessage);
-        }
+    // The merge is not documented to keep the identities: checks that the profile now holds them.
+    var mergedProfile = new ReachfiveProfile(mergeResult.object);
+    var mergedUserIds = mergedProfile.getSocialIdentities().map(function (identity) {
+        return identity.provider + '/' + identity.user_id;
     });
+    var missingIdentities = identities.filter(function (identity) {
+        return mergedUserIds.indexOf(identity.provider + '/' + identity.user_id) === -1;
+    });
+    if (missingIdentities.length) {
+        LOGGER.error('Social profile {0} merged into {1}, without its identity {2}', socialProfileId, profileId, missingIdentities[0].provider);
+        return false;
+    }
 
-    return merged;
+    return true;
 }
 
 /**

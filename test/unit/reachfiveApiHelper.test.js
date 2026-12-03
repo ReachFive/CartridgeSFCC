@@ -26,8 +26,7 @@ function loadHelper(options) {
         linkedCustomerProfile: null,
         token: { ok: true, token: 'management-token' },
         socialProfile: { ok: true, object: { has_password: false, identities: [KAKAO] } },
-        deletion: { ok: true },
-        addition: { ok: true }
+        merge: { ok: true, object: { id: PROFILE_ID, identities: [{ provider: 'local', user_id: '1' }, KAKAO] } }
     }, options);
     var calls = [];
     var logs = [];
@@ -67,10 +66,9 @@ function loadHelper(options) {
             passwordLogin: function () { calls.push('passwordLogin'); return opts.passwordLogin; },
             generateTokenForManagementAPI: function () { calls.push('token'); return opts.token; },
             getManagementUser: function (token, userId) { calls.push('get ' + userId); return opts.socialProfile; },
-            deleteManagementUser: function (token, userId) { calls.push('delete ' + userId); return opts.deletion; },
-            addManagementIdentity: function (token, userId, identity) {
-                calls.push('add ' + identity.provider + ' to ' + userId);
-                return opts.addition;
+            mergeManagementUsers: function (token, userId, mergedUserId) {
+                calls.push('merge ' + mergedUserId + ' into ' + userId);
+                return opts.merge;
             }
         }
     });
@@ -103,9 +101,9 @@ describe('reachfiveApiHelper', function () {
                 'passwordLogin',
                 'token',
                 'get ' + SOCIAL_PROFILE_ID,
-                'delete ' + SOCIAL_PROFILE_ID,
-                'add kakaotalk to ' + PROFILE_ID
+                'merge ' + SOCIAL_PROFILE_ID + ' into ' + PROFILE_ID
             ]);
+            expect(loaded.logs).to.deep.equal([]);
         });
 
         it('should return null without calling Purse Identity when the Purse Identity login is not allowed', function () {
@@ -158,7 +156,7 @@ describe('reachfiveApiHelper', function () {
             expect(loaded.calls).to.deep.equal(['passwordLogin']);
         });
 
-        it('should not delete a social profile that a customer is linked to', function () {
+        it('should not merge a social profile that a customer is linked to', function () {
             var result = linkFormLogin({ linkedCustomerProfile: {} });
 
             expect(result.url).to.not.equal(null);
@@ -174,32 +172,32 @@ describe('reachfiveApiHelper', function () {
             expect(result.logs[0]).to.contain('no Management API token');
         });
 
-        it('should not delete a social profile that has a password', function () {
+        it('should not merge a social profile that has a password', function () {
             var result = linkFormLogin({ socialProfile: { ok: true, object: { has_password: true, identities: [KAKAO] } } });
 
-            expect(result.calls).to.not.include('delete ' + SOCIAL_PROFILE_ID);
+            expect(result.calls).to.not.include('merge ' + SOCIAL_PROFILE_ID + ' into ' + PROFILE_ID);
             expect(result.logs[0]).to.contain('it has a password');
         });
 
-        it('should not delete a social profile without social identity', function () {
+        it('should not merge a social profile without social identity', function () {
             var result = linkFormLogin({ socialProfile: { ok: true, object: { has_password: false, identities: [{ provider: 'local', user_id: '1' }] } } });
 
-            expect(result.calls).to.not.include('delete ' + SOCIAL_PROFILE_ID);
+            expect(result.calls).to.not.include('merge ' + SOCIAL_PROFILE_ID + ' into ' + PROFILE_ID);
             expect(result.logs[0]).to.contain('it has no social identity');
         });
 
-        it('should not add the identity when the social profile is not deleted', function () {
-            var result = linkFormLogin({ deletion: { ok: false, errorMessage: 'forbidden' } });
-
-            expect(result.calls).to.not.include('add kakaotalk to ' + PROFILE_ID);
-            expect(result.logs[0]).to.contain('cannot delete it');
-        });
-
-        it('should log an identity that is not added, and still log in', function () {
-            var result = linkFormLogin({ addition: { ok: false, errorMessage: 'conflict' } });
+        it('should log a merge that fails, and still log in', function () {
+            var result = linkFormLogin({ merge: { ok: false, errorMessage: 'forbidden' } });
 
             expect(result.url).to.not.equal(null);
-            expect(result.logs[0]).to.contain('not added to');
+            expect(result.logs).to.deep.equal(['Social profile {0} not merged into {1}: {2}']);
+        });
+
+        it('should log a merge that does not keep the social identity, and still log in', function () {
+            var result = linkFormLogin({ merge: { ok: true, object: { id: PROFILE_ID, identities: [{ provider: 'local', user_id: '1' }] } } });
+
+            expect(result.url).to.not.equal(null);
+            expect(result.logs).to.deep.equal(['Social profile {0} merged into {1}, without its identity {2}']);
         });
     });
 });
