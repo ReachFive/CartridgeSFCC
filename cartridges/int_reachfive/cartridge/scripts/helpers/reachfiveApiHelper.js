@@ -365,7 +365,12 @@ function getLinkFormLoginRedirectUrl(email, password, target, socialProfileId) {
         return null;
     }
 
-    mergeSocialProfile(socialProfileId, reachFiveProfile.externalID);
+    // A service missing in Business Manager throws: the merge must not block the login.
+    try {
+        mergeSocialProfile(socialProfileId, reachFiveProfile.externalID);
+    } catch (e) {
+        LOGGER.error('Social profile {0} not merged into {1}: {2}', socialProfileId, reachFiveProfile.externalID, e.message);
+    }
 
     return reachFiveHelper.createLoginRedirectUrl(authResult.object.tkn, target);
 }

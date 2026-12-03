@@ -65,7 +65,13 @@ function loadHelper(options) {
         '*/cartridge/scripts/interfaces/reachFiveInterface': {
             passwordLogin: function () { calls.push('passwordLogin'); return opts.passwordLogin; },
             generateTokenForManagementAPI: function () { calls.push('token'); return opts.token; },
-            getManagementUser: function (token, userId) { calls.push('get ' + userId); return opts.socialProfile; },
+            getManagementUser: function (token, userId) {
+                calls.push('get ' + userId);
+                if (opts.socialProfileError) {
+                    throw opts.socialProfileError;
+                }
+                return opts.socialProfile;
+            },
             mergeManagementUsers: function (token, userId, mergedUserId) {
                 calls.push('merge ' + mergedUserId + ' into ' + userId);
                 return opts.merge;
@@ -184,6 +190,13 @@ describe('reachfiveApiHelper', function () {
 
             expect(result.calls).to.not.include('merge ' + SOCIAL_PROFILE_ID + ' into ' + PROFILE_ID);
             expect(result.logs[0]).to.contain('it has no social identity');
+        });
+
+        it('should log a Management service that throws, and still log in', function () {
+            var result = linkFormLogin({ socialProfileError: new Error('Service is not configured in Business Manager: reachfive.getuser') });
+
+            expect(result.url).to.equal('authorize?tkn=one-time-token&target=/account');
+            expect(result.logs).to.deep.equal(['Social profile {0} not merged into {1}: {2}']);
         });
 
         it('should log a merge that fails, and still log in', function () {
