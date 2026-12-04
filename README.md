@@ -69,6 +69,7 @@ Deploy:
 Other:
   make versions             list the code versions on INSTANCE
   make delete VERSION=...   delete a code version, except the active and rollback ones
+  make prune                delete old code versions, asking for each one
   make instances            list the instances the client can reach
   make clean                remove build/
 
@@ -154,6 +155,29 @@ the rollback version (the previous active one, which SFCC marks as `rollback`), 
 $ make delete VERSION=20261113-1708_main
 Delete 20261113-1708_main from abcd-001.dx.commercecloud.salesforce.com? [y/N] y
 Code version 20261113-1708_main deleted from abcd-001.dx.commercecloud.salesforce.com.
+```
+
+`make prune` lists the other versions and asks for each one: `y` selects it, Enter keeps it, `q` stops asking. Then
+it shows the selection and deletes it after a last confirmation. It never lists the active and rollback versions:
+
+```
+$ make prune
+Kept on abcd-001.dx.commercecloud.salesforce.com:
+  20261114-0930_main (active)
+  base_sfra (rollback)
+Mark the other versions: y to delete, Enter to keep, q to stop asking.
+  20261113-1708_main [y/N/q] y
+  20261113-1745_main [y/N/q]
+  20261113-1802_main [y/N/q] y
+To delete from abcd-001.dx.commercecloud.salesforce.com:
+  20261113-1708_main
+  20261113-1802_main
+Delete these versions? [y/N] y
+Code version 20261113-1708_main deleted from abcd-001.dx.commercecloud.salesforce.com.
+Code version 20261113-1802_main deleted from abcd-001.dx.commercecloud.salesforce.com.
+2 deleted, 0 failed. Code versions left:
+Number of code versions: 3
+...
 ```
 
 ## Troubleshooting
