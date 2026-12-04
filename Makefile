@@ -4,6 +4,7 @@
 #   make auth       every 30 min or so: get an sfcc-ci token
 #   make deploy     create a new code version on INSTANCE
 #   make activate   activate it
+#   make delete     delete an old code version (VERSION=...)
 #
 # `make deploy` never changes an existing code version. On the instance, it:
 #   1. copies SOURCE (the active code version by default) to a new code version,
@@ -14,11 +15,14 @@
 #      checking out a branch is the only way to choose what is deployed. Uncommitted
 #      changes are not deployed.
 # Rolling back is `make activate VERSION=<the previous active version>`.
+# `make delete` refuses the active version and the rollback version (the previous
+# active one, which SFCC marks as `rollback`), so a rollback stays possible.
 #
 # Permissions the API client needs on INSTANCE, in Business Manager:
 #   - WebDAV Client Permissions: `/cartridges`, read_write (deploy);
 #   - Open Commerce API Settings, Data, Global: `/code_versions` get and
-#     `/code_versions/*` get, patch (versions, activate, and finding the active version).
+#     `/code_versions/*` get, patch, delete (versions, activate, delete, and finding the
+#     active version).
 #
 # The instance and the credentials are read from .env (gitignored), which `make env`
 # writes, so no hostname or secret is committed:
@@ -49,6 +53,8 @@ SHELL        := /bin/bash
 # `make activate` reuses the name of the last deploy.
 ifeq ($(MAKECMDGOALS),activate)
 VERSION      ?= $(shell cat $(LAST_VERSION) 2>/dev/null)
+else ifeq ($(MAKECMDGOALS),delete)
+VERSION      ?=
 else
 VERSION      ?= $(shell date +%Y%m%d-%H%M)_$(QUALIFIER)
 endif
@@ -57,7 +63,11 @@ endif
 # the version named by its argument if it exists.
 PICK_VERSION := node -e 'let s = ""; process.stdin.on("data", d => s += d).on("end", () => { const n = process.argv[1] || ""; const v = (JSON.parse(s).data || []).find(v => n ? v.id === n : v.active); if (v) console.log(v.id); })'
 
-.PHONY: help env auth instances versions deploy activate clean check-instance
+# Reads `sfcc-ci code:list -j` on stdin, prints the state of the version named by its
+# argument: active, rollback or inactive, and nothing if it does not exist.
+VERSION_STATE := node -e 'let s = ""; process.stdin.on("data", d => s += d).on("end", () => { const v = (JSON.parse(s).data || []).find(v => v.id === process.argv[1]); if (v) console.log(v.active ? "active" : v.rollback ? "rollback" : "inactive"); })'
+
+.PHONY: help env auth instances versions deploy activate delete clean check-instance
 
 # Targets that talk to the instance depend on this one.
 check-instance:
@@ -76,6 +86,7 @@ help:
 	@echo ""
 	@echo "Other:"
 	@echo "  make versions             list the code versions on INSTANCE"
+	@echo "  make delete VERSION=...   delete a code version, except the active and rollback ones"
 	@echo "  make instances            list the instances the client can reach"
 	@echo "  make clean                remove $(BUILD_DIR)/"
 	@echo ""
@@ -172,6 +183,21 @@ deploy: check-instance
 activate: check-instance
 	@test -n "$(VERSION)" || { echo "nothing deployed yet: VERSION=... is required"; exit 1; }
 	$(SFCC_CI) code:activate $(VERSION) -i $(INSTANCE)
+
+delete: check-instance
+	@test -n "$(VERSION)" || { echo "VERSION=... is required, see make versions"; exit 1; }; \
+	versions=$$($(SFCC_CI) code:list -j -i $(INSTANCE)) || { echo "$$versions"; echo "cannot read the code versions (run make auth?)"; exit 1; }; \
+	state=$$(printf '%s' "$$versions" | $(VERSION_STATE) "$(VERSION)"); \
+	case "$$state" in \
+		"") echo "code version $(VERSION) not found on $(INSTANCE)"; exit 1;; \
+		active) echo "$(VERSION) is the active version, it cannot be deleted"; exit 1;; \
+		rollback) echo "$(VERSION) is the rollback version (the previous active one), it cannot be deleted"; exit 1;; \
+	esac; \
+	read -r -p "Delete $(VERSION) from $(INSTANCE)? [y/N] " answer; \
+	[ "$$answer" = y ] || { echo "not deleted"; exit 1; }; \
+	$(SFCC_CI) code:delete -c $(VERSION) -i $(INSTANCE) --noprompt \
+		|| { echo "delete failed: does the API client have the delete method on /code_versions/* (Open Commerce API Settings, Data, Global)?"; exit 1; }; \
+	if [ "$$(cat $(LAST_VERSION) 2>/dev/null)" = "$(VERSION)" ]; then rm -f $(LAST_VERSION); fi
 
 clean:
 	rm -rf $(BUILD_DIR)
