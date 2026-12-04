@@ -17,14 +17,14 @@ downloaded), replaces `int_reachfive` and `int_reachfive_sfra` in the copy, and 
     ```json
     { "client_id": "<API client ID>", "permissions": [{ "path": "/cartridges", "operations": ["read_write"] }] }
     ```
-  - **Administration > Site Development > Open Commerce API Settings**, type *Data*, context *Global*, to list and
-    activate code versions:
+  - **Administration > Site Development > Open Commerce API Settings**, type *Data*, context *Global*, to list,
+    activate and delete code versions:
     ```json
     {
       "client_id": "<API client ID>",
       "resources": [
         { "resource_id": "/code_versions", "methods": ["get"], "read_attributes": "(**)", "write_attributes": "(**)" },
-        { "resource_id": "/code_versions/*", "methods": ["get", "patch"], "read_attributes": "(**)", "write_attributes": "(**)" }
+        { "resource_id": "/code_versions/*", "methods": ["get", "patch", "delete"], "read_attributes": "(**)", "write_attributes": "(**)" }
       ]
     }
     ```
@@ -51,6 +51,8 @@ Deploy:
 
 Other:
   make versions             list the code versions on INSTANCE
+  make delete VERSION=...   delete a code version, except the active and rollback ones
+  make prune                delete old code versions, asking for each one
   make instances            list the instances the client can reach
   make clean                remove build/
 
@@ -127,5 +129,36 @@ npx --yes sfcc-ci code:activate 20261113-1708_main -i abcd-001.dx.commercecloud.
 Code version 20261113-1708_main activated on abcd-001.dx.commercecloud.salesforce.com
 ```
 
-To roll back, activate the previous version again: `make activate VERSION=base_sfra`. Code versions are deleted in
-Business Manager (**Administration > Site Development > Code Deployment**).
+To roll back, activate the previous version again: `make activate VERSION=base_sfra`.
+
+`make delete VERSION=<version>` deletes an old code version, after a confirmation. It refuses the active version and
+the rollback version (the previous active one, which SFCC marks as `rollback`), so a rollback stays possible:
+
+```
+$ make delete VERSION=20261113-1708_main
+Delete 20261113-1708_main from abcd-001.dx.commercecloud.salesforce.com? [y/N] y
+Code version 20261113-1708_main deleted from abcd-001.dx.commercecloud.salesforce.com.
+```
+
+`make prune` lists the other versions and asks for each one: `y` selects it, Enter keeps it, `q` stops asking. Then
+it shows the selection and deletes it after a last confirmation. It never lists the active and rollback versions:
+
+```
+$ make prune
+Kept on abcd-001.dx.commercecloud.salesforce.com:
+  20261114-0930_main (active)
+  base_sfra (rollback)
+Mark the other versions: y to delete, Enter to keep, q to stop asking.
+  20261113-1708_main [y/N/q] y
+  20261113-1745_main [y/N/q]
+  20261113-1802_main [y/N/q] y
+To delete from abcd-001.dx.commercecloud.salesforce.com:
+  20261113-1708_main
+  20261113-1802_main
+Delete these versions? [y/N] y
+Code version 20261113-1708_main deleted from abcd-001.dx.commercecloud.salesforce.com.
+Code version 20261113-1802_main deleted from abcd-001.dx.commercecloud.salesforce.com.
+2 deleted, 0 failed. Code versions left:
+Number of code versions: 3
+...
+```

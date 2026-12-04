@@ -10,7 +10,7 @@ page that details it.
 2. In the Business Manager of the sandbox, give it:
    - **Administration > Organization > WebDAV Client Permissions**: `/cartridges`, `read_write`;
    - **Administration > Site Development > Open Commerce API Settings**, *Data*, *Global*: `/code_versions` (`get`)
-     and `/code_versions/*` (`get`, `patch`).
+     and `/code_versions/*` (`get`, `patch`, `delete`).
 
    Add the client to the existing list, without removing the other clients.
 3. Run `make env`, then `make auth` and `make versions`: the code versions of the sandbox show up.
