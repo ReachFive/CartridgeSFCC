@@ -50,7 +50,8 @@ function configureService(serviceName, substObj) {
                         if (String.prototype.indexOf.call(svcUrl, '{' + key + '}') !== -1) {
                             svcUrl = svcUrl.replace('{' + key + '}', substObj[key]);
                         } else {
-                            // A value without a placeholder goes to the query string, which may not exist yet.
+                            // A value without a placeholder is a query parameter, such as the `fields` of
+                            // `GET /api/v2/users/{user_id}`, whose URL has no `?`.
                             var separator = String.prototype.indexOf.call(svcUrl, '?') === -1 ? '?' : '&';
                             svcUrl += separator + key + '=' + encodeURIComponent(substObj[key]);
                         }
@@ -64,11 +65,11 @@ function configureService(serviceName, substObj) {
             return jsonArgs;
         },
         parseResponse: function (svc, client) {
-            var jsonResponse = client.text;
-            // A 204 response, such as a deletion, has no body.
-            if (!jsonResponse) {
+            // A deletion answers 204, without a body.
+            if (client.statusCode === 204) {
                 return null;
             }
+            var jsonResponse = client.text;
             var objResponse = JSON.parse(jsonResponse);
             return objResponse;
         }
@@ -615,27 +616,18 @@ function getManagementUser(managementToken, userId, fields) {
 
 /**
  * @function
- * @description Deletes a Purse Identity profile with the Management API
+ * @description Merges two Purse Identity profiles with the Management API. The first profile is kept,
+ * and receives the identities of the second one.
  * @param {string} managementToken Management API token
- * @param {string} userId Purse Identity profile ID
+ * @param {string} userId Purse Identity profile kept
+ * @param {string} mergedUserId Purse Identity profile merged into it
+ * @param {string} fields Fields of the merged profile to return, such as `id,identities{user_id,provider}`
  * @return {Object} request result
  */
-function deleteManagementUser(managementToken, userId) {
-    var service = configureService('reachfive.deleteuser', { user_id: userId });
-    return callManagementService(service, 'DELETE', managementToken);
-}
-
-/**
- * @function
- * @description Adds a social identity to a Purse Identity profile with the Management API
- * @param {string} managementToken Management API token
- * @param {string} userId Purse Identity profile ID
- * @param {Object} identity Identity, with `provider`, `user_id` and optionally `provider_variant`
- * @return {Object} request result
- */
-function addManagementIdentity(managementToken, userId, identity) {
-    var service = configureService('reachfive.addidentity.post', { user_id: userId });
-    return callManagementService(service, 'POST', managementToken, identity);
+function mergeManagementUsers(managementToken, userId, mergedUserId, fields) {
+    var service = configureService('reachfive.mergeusers.post', { user_id1: userId, user_id2: mergedUserId, fields: fields });
+    // The profiles are in the URL, so the JSON body is empty.
+    return callManagementService(service, 'POST', managementToken, {});
 }
 /* Expose Methods */
 exports.generateTokenForManagementAPI = generateTokenForManagementAPI;
@@ -655,6 +647,5 @@ exports.passwordLogin = passwordLogin;
 exports.deleteUser = deleteUser;
 exports.getUserFields = getUserFields;
 exports.getManagementUser = getManagementUser;
-exports.deleteManagementUser = deleteManagementUser;
-exports.addManagementIdentity = addManagementIdentity;
+exports.mergeManagementUsers = mergeManagementUsers;
 exports.sendVerificationPhone = sendVerificationPhone ;

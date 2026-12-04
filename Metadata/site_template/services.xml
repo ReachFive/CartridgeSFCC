@@ -76,8 +76,8 @@
         <user-id/>
     </service-credential>
 
-    <service-credential service-credential-id="reachfive.addidentity.post.credentials">
-        <url>https://{reach5Domain}/api/v2/users/{user_id}/providers/identity</url>
+    <service-credential service-credential-id="reachfive.mergeusers.post.credentials">
+        <url>https://{reach5Domain}/api/v2/users/{user_id1}/merge/{user_id2}</url>
         <user-id/>
     </service-credential>
 
@@ -223,7 +223,7 @@
         <credential-id>reachfive.getuser.credentials</credential-id>
     </service>
 
-    <service service-id="reachfive.addidentity.post">
+    <service service-id="reachfive.mergeusers.post">
         <service-type>HTTP</service-type>
         <enabled>true</enabled>
         <log-prefix>reachfive</log-prefix>
@@ -231,7 +231,7 @@
         <force-prd-enabled>false</force-prd-enabled>
         <mock-mode-enabled>false</mock-mode-enabled>
         <profile-id>reachfive.profile</profile-id>
-        <credential-id>reachfive.addidentity.post.credentials</credential-id>
+        <credential-id>reachfive.mergeusers.post.credentials</credential-id>
     </service>
 
 </services>
