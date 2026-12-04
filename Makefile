@@ -5,6 +5,7 @@
 #   make deploy     create a new code version on INSTANCE
 #   make activate   activate it
 #   make delete     delete an old code version (VERSION=...)
+#   make prune      delete old code versions, asking for each one
 #
 # `make deploy` never changes an existing code version. On the instance, it:
 #   1. copies SOURCE (the active code version by default) to a new code version,
@@ -15,8 +16,8 @@
 #      checking out a branch is the only way to choose what is deployed. Uncommitted
 #      changes are not deployed.
 # Rolling back is `make activate VERSION=<the previous active version>`.
-# `make delete` refuses the active version and the rollback version (the previous
-# active one, which SFCC marks as `rollback`), so a rollback stays possible.
+# `make delete` and `make prune` never delete the active version or the rollback version
+# (the previous active one, which SFCC marks as `rollback`), so a rollback stays possible.
 #
 # Permissions the API client needs on INSTANCE, in Business Manager:
 #   - WebDAV Client Permissions: `/cartridges`, read_write (deploy);
@@ -67,7 +68,11 @@ PICK_VERSION := node -e 'let s = ""; process.stdin.on("data", d => s += d).on("e
 # argument: active, rollback or inactive, and nothing if it does not exist.
 VERSION_STATE := node -e 'let s = ""; process.stdin.on("data", d => s += d).on("end", () => { const v = (JSON.parse(s).data || []).find(v => v.id === process.argv[1]); if (v) console.log(v.active ? "active" : v.rollback ? "rollback" : "inactive"); })'
 
-.PHONY: help env auth instances versions deploy activate delete clean check-instance
+# Reads `sfcc-ci code:list -j` on stdin, prints the versions that can be deleted (all but
+# the active and rollback ones) with no argument, or the kept ones with `kept`.
+DELETABLE_VERSIONS := node -e 'let s = ""; process.stdin.on("data", d => s += d).on("end", () => { const kept = process.argv[1] === "kept"; (JSON.parse(s).data || []).filter(v => kept === !!(v.active || v.rollback)).sort((a, b) => a.id.localeCompare(b.id)).forEach(v => console.log(kept ? v.id + " (" + (v.active ? "active" : "rollback") + ")" : v.id)); })'
+
+.PHONY: help env auth instances versions deploy activate delete prune clean check-instance
 
 # Targets that talk to the instance depend on this one.
 check-instance:
@@ -87,6 +92,7 @@ help:
 	@echo "Other:"
 	@echo "  make versions             list the code versions on INSTANCE"
 	@echo "  make delete VERSION=...   delete a code version, except the active and rollback ones"
+	@echo "  make prune                delete old code versions, asking for each one"
 	@echo "  make instances            list the instances the client can reach"
 	@echo "  make clean                remove $(BUILD_DIR)/"
 	@echo ""
@@ -198,6 +204,41 @@ delete: check-instance
 	$(SFCC_CI) code:delete -c $(VERSION) -i $(INSTANCE) --noprompt \
 		|| { echo "delete failed: does the API client have the delete method on /code_versions/* (Open Commerce API Settings, Data, Global)?"; exit 1; }; \
 	if [ "$$(cat $(LAST_VERSION) 2>/dev/null)" = "$(VERSION)" ]; then rm -f $(LAST_VERSION); fi
+
+# Asks for each version (y to delete, Enter to keep, q to stop asking), then deletes the
+# selected ones after a last confirmation.
+prune: check-instance
+	@versions=$$($(SFCC_CI) code:list -j -i $(INSTANCE)) || { echo "$$versions"; echo "cannot read the code versions (run make auth?)"; exit 1; }; \
+	candidates=$$(printf '%s' "$$versions" | $(DELETABLE_VERSIONS)); \
+	echo "Kept on $(INSTANCE):"; \
+	printf '%s' "$$versions" | $(DELETABLE_VERSIONS) kept | sed 's/^/  /'; \
+	[ -n "$$candidates" ] || { echo "Nothing else to delete."; exit 0; }; \
+	echo "Mark the other versions: y to delete, Enter to keep, q to stop asking."; \
+	selected=""; \
+	for v in $$candidates; do \
+		printf '  %s [y/N/q] ' "$$v"; read -r answer; \
+		case "$$answer" in \
+			q) break;; \
+			y) selected="$$selected $$v";; \
+		esac; \
+	done; \
+	[ -n "$$selected" ] || { echo "Nothing selected, nothing deleted."; exit 0; }; \
+	echo "To delete from $(INSTANCE):"; \
+	for v in $$selected; do echo "  $$v"; done; \
+	printf 'Delete these versions? [y/N] '; read -r confirm; \
+	[ "$$confirm" = y ] || { echo "Nothing deleted."; exit 0; }; \
+	deleted=0; failed=0; \
+	for v in $$selected; do \
+		if $(SFCC_CI) code:delete -c "$$v" -i $(INSTANCE) --noprompt; then \
+			deleted=$$((deleted + 1)); \
+			if [ "$$(cat $(LAST_VERSION) 2>/dev/null)" = "$$v" ]; then rm -f $(LAST_VERSION); fi; \
+		else \
+			failed=$$((failed + 1)); \
+		fi; \
+	done; \
+	echo "$$deleted deleted, $$failed failed. Code versions left:"; \
+	$(SFCC_CI) code:list -i $(INSTANCE); \
+	[ "$$failed" = 0 ] || { echo "does the API client have the delete method on /code_versions/* (Open Commerce API Settings, Data, Global)?"; exit 1; }
 
 clean:
 	rm -rf $(BUILD_DIR)
