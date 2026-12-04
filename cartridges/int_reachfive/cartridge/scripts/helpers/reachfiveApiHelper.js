@@ -259,6 +259,124 @@ function getCustomerReachFiveExtProfile(thatCustomer) {
 
 /**
  * @function
+ * @description Merges the profile that a social login created into the profile the customer is
+ * linked to, with the merge of the Management API. The profile of the customer is kept and
+ * receives the social identities of the other one. A failure is logged and does not block the login.
+ * @param {string} socialProfileId Purse Identity profile created by the social login
+ * @param {string} profileId Purse Identity profile the customer is linked to
+ * @return {boolean} true when the profiles were merged
+ * */
+function mergeSocialProfile(socialProfileId, profileId) {
+    if (!socialProfileId) {
+        LOGGER.warn('No social profile in session to merge into {0}', profileId);
+        return false;
+    }
+    if (!profileId || socialProfileId === profileId) {
+        return false;
+    }
+
+    // The merge removes the social profile, and the DeleteUser webhook deletes the customer of a deleted profile.
+    var CustomerMgr = require('dw/customer/CustomerMgr');
+    var linkedCustomerProfile = CustomerMgr.getExternallyAuthenticatedCustomerProfile(reachFiveHelper.getReachFiveProviderId(), socialProfileId);
+    if (linkedCustomerProfile) {
+        LOGGER.warn('Social profile {0} not merged into {1}: a customer is linked to it', socialProfileId, profileId);
+        return false;
+    }
+
+    var managementToken = reachFiveService.generateTokenForManagementAPI();
+    if (!managementToken.ok) {
+        LOGGER.error('Social profile {0} not merged into {1}: no Management API token: {2}', socialProfileId, profileId, managementToken.errorMessage);
+        return false;
+    }
+
+    var socialProfileResult = reachFiveService.getManagementUser(managementToken.token, socialProfileId, 'has_password,identities{user_id,provider,provider_variant}');
+    if (!socialProfileResult.ok || !socialProfileResult.object) {
+        LOGGER.error('Social profile {0} not merged into {1}: cannot read it: {2}', socialProfileId, profileId, socialProfileResult.errorMessage);
+        return false;
+    }
+    var ReachfiveProfile = require('*/cartridge/models/profile/reachfiveOrigin');
+    var socialProfile = new ReachfiveProfile(socialProfileResult.object);
+
+    // A profile with a password was not created by a social login.
+    if (socialProfile.profile.has_password) {
+        LOGGER.warn('Social profile {0} not merged into {1}: it has a password', socialProfileId, profileId);
+        return false;
+    }
+
+    var identities = socialProfile.getSocialIdentities();
+    if (!identities.length) {
+        LOGGER.warn('Social profile {0} not merged into {1}: it has no social identity', socialProfileId, profileId);
+        return false;
+    }
+
+    // The first profile is kept: the profile of the customer.
+    var mergeResult = reachFiveService.mergeManagementUsers(managementToken.token, profileId, socialProfileId, 'id,identities{user_id,provider,provider_variant}');
+    if (!mergeResult.ok) {
+        LOGGER.error('Social profile {0} not merged into {1}: {2}', socialProfileId, profileId, mergeResult.errorMessage);
+        return false;
+    }
+
+    // The merge is not documented to keep the identities: checks that the profile now holds them.
+    var mergedProfile = new ReachfiveProfile(mergeResult.object);
+    var mergedUserIds = mergedProfile.getSocialIdentities().map(function (identity) {
+        return identity.provider + '/' + identity.user_id;
+    });
+    var missingIdentities = identities.filter(function (identity) {
+        return mergedUserIds.indexOf(identity.provider + '/' + identity.user_id) === -1;
+    });
+    if (missingIdentities.length) {
+        LOGGER.error('Social profile {0} merged into {1}, without its identity {2}', socialProfileId, profileId, missingIdentities[0].provider);
+        return false;
+    }
+
+    return true;
+}
+
+/**
+ * @function
+ * @description Checks the password of the link form against Purse Identity, for a customer
+ * already linked to a Purse Identity profile. Such a customer has no usable SFCC password in
+ * Full CIAM mode, so the SFCC check alone always fails.
+ * The customer stays linked to that profile, which receives the social identities of the profile
+ * that the social login created.
+ * @param {string} email Email entered in the link form
+ * @param {string} password Password entered in the link form
+ * @param {string} target URL to open once logged in
+ * @param {string} socialProfileId Purse Identity profile created by the social login
+ * @return {string|null} URL that opens the Purse Identity session and comes back to the
+ * callback, or null when the customer is not linked to Purse Identity or the password is wrong
+ * */
+function getLinkFormLoginRedirectUrl(email, password, target, socialProfileId) {
+    if (!reachFiveHelper.isReachFiveLoginAllowed() || empty(email) || empty(password)) {
+        return null;
+    }
+
+    var CustomerMgr = require('dw/customer/CustomerMgr');
+    var existingCustomer = CustomerMgr.getCustomerByLogin(email);
+    var reachFiveProfile = getCustomerReachFiveExtProfile(existingCustomer);
+
+    if (!reachFiveProfile) {
+        return null;
+    }
+
+    var authResult = loginWithPassword(email, password);
+
+    if (!authResult.ok || !authResult.object || !authResult.object.tkn) {
+        return null;
+    }
+
+    // A service missing in Business Manager throws: the merge must not block the login.
+    try {
+        mergeSocialProfile(socialProfileId, reachFiveProfile.externalID);
+    } catch (e) {
+        LOGGER.error('Social profile {0} not merged into {1}: {2}', socialProfileId, reachFiveProfile.externalID, e.message);
+    }
+
+    return reachFiveHelper.createLoginRedirectUrl(authResult.object.tkn, target);
+}
+
+/**
+ * @function
  * @description Reset customer password with managment API
  * @param {dw.customer.Profile} profile Customer Profile
  * @param {string} newPassword New customer password
@@ -353,6 +471,7 @@ module.exports.updateReachfivePhoneWithTnk = updateReachfivePhoneWithTnk;
 module.exports.updateReachfiveLoginWithTkn = updateReachfiveLoginWithTkn;
 module.exports.updateReachFiveProfile = updateReachFiveProfile;
 module.exports.getCustomerReachFiveExtProfile = getCustomerReachFiveExtProfile;
+module.exports.getLinkFormLoginRedirectUrl = getLinkFormLoginRedirectUrl;
 module.exports.passwordUpdateManagementAPI = passwordUpdateManagementAPI;
 module.exports.passwordResetManagementAPI = passwordResetManagementAPI;
 module.exports.getReachFiveExternalID = getReachFiveExternalID;
