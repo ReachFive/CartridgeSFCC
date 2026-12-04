@@ -17,7 +17,12 @@ reads the IDs ([`reachfiveSettings.js`](../cartridges/int_reachfive/cartridge/mo
 | Define the API KEY for the Management API | `reach5ManagementApiKey` | ID of the Management client |
 | Define the Client Secret for the Management API | `reach5ManagementClientSecret` | secret of the Management client |
 | Reach Five Management scope | `reach5ManagementScope` | `read:users manage:users` |
+| ReachFive Transition mode | `isReachFiveTransitionActive` | `No` for Full CIAM: the register tab shows the Purse Identity signup widget, which creates the profile on Purse Identity. `Yes` migrates existing SFCC customers: the register tab shows the SFCC form, which creates an SFCC customer only |
 | ReachFive Fast Register mode | `isReachFiveFastRegister` | `No` shows a form to complete the profile after a social login |
+
+To create a test account that exists on Purse Identity too, set **ReachFive Transition mode** to `No` (with **ReachFive
+Login utilities** on `Yes`) and sign up from the register tab of the storefront. With `Yes`, the account exists on SFCC
+only.
 
 The clients are described in [Purse Identity console](purse-identity-console.md). The site preferences take effect on
 the next request: no deployment is needed.

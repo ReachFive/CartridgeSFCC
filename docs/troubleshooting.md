@@ -11,6 +11,7 @@
 | `error.logout.redirectUrl.notAllowed` when logging out | The `Login-Logout` URL is not allowed | Add it to **Settings > Security > SSO > Allowed logout callback URLs** |
 | Kakao shows `KOE006` | The Kakao app does not know `https://<account>.reach5.net/login/callback` | Add it to the redirect URIs of the REST API key in Kakao Developers |
 | Kakao asks for consent again | The Purse Identity profile of that Kakao identity was deleted: the deletion unlinks it on the Kakao side | Expected once |
+| An account created on the storefront is not on Purse Identity | **ReachFive Transition mode** is `Yes`: the register tab shows the SFCC form, which creates an SFCC customer only | Set it to `No` (see [Site preferences](business-manager.md#site-preferences)), then sign up again |
 
 ## Server logs
 
