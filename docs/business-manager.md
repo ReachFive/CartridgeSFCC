@@ -67,8 +67,8 @@ accounts. A service missing from Business Manager fails at runtime.
 | `reachfive.verifyemail.post` | `POST /api/v2/users/{user_id}/verify-email` | Management | verification email |
 | `reachfive.verifyphone.post` | `POST /api/v2/users/{user_id}/verify-phone-number` | Management | verification SMS |
 | `reachfive.getuser` | `GET /api/v2/users/{user_id}` | Management | account link form: read the social profile |
-| `reachfive.deleteuser` | `DELETE /api/v2/users/{user_id}` | Management | user deletion, account link form |
-| `reachfive.addidentity.post` | `POST /api/v2/users/{user_id}/providers/identity` | Management | account link form: add the social identity |
+| `reachfive.deleteuser` | `DELETE /api/v2/users/{user_id}` | Management | user deletion (`deleteUsers` job) |
+| `reachfive.mergeusers.post` | `POST /api/v2/users/{user_id1}/merge/{user_id2}` | Management | account link form: merge the social profile into the customer's profile |
 
 The services are defined in [`Metadata/site_template/services.xml`](../Metadata/site_template/services.xml). To import
 them:
