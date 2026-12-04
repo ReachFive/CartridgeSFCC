@@ -31,5 +31,6 @@ See [Business Manager](business-manager.md#logs) to read them.
 | `make deploy`: `copy failed: HTTP 401` | The API client has no WebDAV permission on `/cartridges` | See [Prerequisites](deployment.md#prerequisites) |
 | `make versions`: `Cannot read code versions` | The API client has no OCAPI Data permission on `/code_versions`, or the token expired | Add the permission, or run `make auth` |
 | `make delete` or `make prune`: `Access to resource 'DELETE /data/v19_5/code_versions/...' isn't allowed for the current client` | The API client has no `delete` method on `/code_versions/*` | Add it in Open Commerce API Settings (see [Prerequisites](deployment.md#prerequisites)), save, wait a few minutes |
+| `Authorization missing or invalid` | The sfcc-ci token expired: it lasts about 30 minutes | Run `make auth` again |
 | `make auth`: `Authentication failed` | Wrong client ID or password in `.env` | Run `make env` again |
 | A change is not on the storefront | It is not committed: `make deploy` packages `HEAD` | Commit, then deploy again |
