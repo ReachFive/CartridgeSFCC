@@ -35,14 +35,14 @@ downloaded), replaces `int_reachfive` and `int_reachfive_sfra` in the copy, and 
     ```json
     { "client_id": "<API client ID>", "permissions": [{ "path": "/cartridges", "operations": ["read_write"] }] }
     ```
-  - **Administration > Site Development > Open Commerce API Settings**, type *Data*, context *Global*, to list and
-    activate code versions:
+  - **Administration > Site Development > Open Commerce API Settings**, type *Data*, context *Global*, to list,
+    activate and delete code versions:
     ```json
     {
       "client_id": "<API client ID>",
       "resources": [
         { "resource_id": "/code_versions", "methods": ["get"], "read_attributes": "(**)", "write_attributes": "(**)" },
-        { "resource_id": "/code_versions/*", "methods": ["get", "patch"], "read_attributes": "(**)", "write_attributes": "(**)" }
+        { "resource_id": "/code_versions/*", "methods": ["get", "patch", "delete"], "read_attributes": "(**)", "write_attributes": "(**)" }
       ]
     }
     ```
@@ -68,6 +68,7 @@ Deploy:
 
 Other:
   make versions             list the code versions on INSTANCE
+  make delete VERSION=...   delete a code version, except the active and rollback ones
   make instances            list the instances the client can reach
   make clean                remove build/
 
@@ -144,8 +145,27 @@ npx --yes sfcc-ci code:activate 20261113-1708_main -i abcd-001.dx.commercecloud.
 Code version 20261113-1708_main activated on abcd-001.dx.commercecloud.salesforce.com
 ```
 
-To roll back, activate the previous version again: `make activate VERSION=base_sfra`. Code versions are deleted in
-Business Manager (**Administration > Site Development > Code Deployment**).
+To roll back, activate the previous version again: `make activate VERSION=base_sfra`.
+
+`make delete VERSION=<version>` deletes an old code version, after a confirmation. It refuses the active version and
+the rollback version (the previous active one, which SFCC marks as `rollback`), so a rollback stays possible:
+
+```
+$ make delete VERSION=20261113-1708_main
+Delete 20261113-1708_main from abcd-001.dx.commercecloud.salesforce.com? [y/N] y
+Code version 20261113-1708_main deleted from abcd-001.dx.commercecloud.salesforce.com.
+```
+
+## Troubleshooting
+
+- **`Authorization missing or invalid`**: the sfcc-ci token has expired, run `make auth` again.
+- **`Access to resource 'DELETE /data/v19_5/code_versions/...' isn't allowed for the current client`** on
+  `make delete`: the API client lacks the `delete` method on `/code_versions/*`. Add it in **Open Commerce API
+  Settings**, type *Data*, context *Global* (see [Prerequisites](#prerequisites)), save, and wait a minute or two.
+- **Copy failed: HTTP 401 or 403** on `make deploy`: the API client lacks the `/cartridges` WebDAV permission (see
+  [Prerequisites](#prerequisites)).
+- **A change is missing on the sandbox**: `make deploy` deploys the last commit of the current branch, not the files
+  on disk. Commit the change, then deploy again.
 
 # Git Branching Strategy
 This GitFlow strategy is composed of the following branches:
