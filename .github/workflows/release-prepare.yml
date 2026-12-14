@@ -20,10 +20,6 @@ permissions:
   contents: write
   pull-requests: write
 
-concurrency:
-  group: release
-  cancel-in-progress: false
-
 jobs:
   prepare:
     runs-on: ubuntu-latest
@@ -47,10 +43,6 @@ jobs:
           fi
           if git rev-parse -q --verify "refs/tags/$VERSION" >/dev/null; then
             echo "::error::Tag $VERSION already exists."
-            exit 1
-          fi
-          if git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null; then
-            echo "::error::Branch $BRANCH already exists: finish or delete it first."
             exit 1
           fi
           LAST=$(git tag --list '[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | head -n 1)
