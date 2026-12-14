@@ -1,0 +1,92 @@
+name: Publish a release
+
+# Runs when a release/<version> pull request (opened by release-prepare.yml) is merged into main:
+# tags <version> and publishes the GitHub Release, with the part of the pull request description
+# above <!-- release-notes-end --> as the release notes.
+#
+# The tag goes on the last commit of the release branch, the one QA tested, not on the merge
+# commit: if something was merged into main while QA was testing the release branch, the merge
+# commit holds it too, and it must not ship in this release.
+# A cartridge release is only a tag and a GitHub Release: merchants download the source archive.
+
+on:
+  pull_request:
+    types: [closed]
+    branches: [main]
+
+permissions:
+  contents: write
+  pull-requests: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: >-
+      github.event.pull_request.merged == true &&
+      startsWith(github.event.pull_request.head.ref, 'release/') &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    env:
+      HEAD_REF: ${{ github.event.pull_request.head.ref }}
+      RELEASE_SHA: ${{ github.event.pull_request.head.sha }}
+      MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Check out the last commit of the release branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+
+      - name: Check the version
+        id: check
+        run: |
+          VERSION="${HEAD_REF#release/}"
+          PACKAGE_VERSION=$(node -p 'require("./package.json").version')
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Branch $HEAD_REF does not name a version like release/20.12.0."
+            exit 1
+          fi
+          if [[ "$PACKAGE_VERSION" != "$VERSION" ]]; then
+            echo "::error::package.json says $PACKAGE_VERSION, the branch says $VERSION."
+            exit 1
+          fi
+          if git rev-parse -q --verify "refs/tags/$VERSION" >/dev/null; then
+            echo "::error::Tag $VERSION already exists."
+            exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          if [[ "$(git rev-list --count "$RELEASE_SHA..$MERGE_SHA")" -gt 1 ]]; then
+            echo "::notice::main got other commits while the release was tested: they are not in $VERSION."
+          fi
+          if ! git merge-base --is-ancestor "$RELEASE_SHA" "$MERGE_SHA"; then
+            echo "::warning::The pull request was squashed or rebased: tag $VERSION is not in the history of main. Merge release pull requests with a merge commit."
+          fi
+
+      - name: Extract the release notes
+        run: |
+          # Read from the API, not from the event: a re-run then picks up an edited description.
+          gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json body --jq .body | tr -d '\r' | sed '/<!-- release-notes-end -->/,$d' > "$RUNNER_TEMP/notes.md"
+          if ! grep -q '[^[:space:]]' "$RUNNER_TEMP/notes.md"; then
+            echo "::error::The pull request description has no release notes above <!-- release-notes-end -->."
+            exit 1
+          fi
+          if grep -q '<!--' "$RUNNER_TEMP/notes.md"; then
+            echo "::error::The release notes still hold a <!-- placeholder -->: edit the pull request description, then re-run this job."
+            exit 1
+          fi
+          cat "$RUNNER_TEMP/notes.md"
+
+      - name: Tag and publish the release
+        env:
+          VERSION: ${{ steps.check.outputs.version }}
+        run: |
+          gh release create "$VERSION" --target "$RELEASE_SHA" --title "$VERSION" --notes-file "$RUNNER_TEMP/notes.md"
+          echo "::notice::Published $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$VERSION"
+
+      - name: Delete the release branch
+        run: git push origin --delete "$HEAD_REF" || true
