@@ -25,10 +25,5 @@ For help, see the [Purse Identity support](https://support.identity.purse.eu/sup
 The [`docs`](docs/README.md) folder explains how to deploy the cartridges to a sandbox, where to configure Purse Identity and Business Manager, where to read the logs, and how to diagnose common errors.
 
 # Git Branching Strategy
-This GitFlow strategy is composed of the following branches:
-
-- Main branch: Serves as the official release history.
-- Development branch: Used as the integration branch for features.
-- Feature branches: Used to develop new features derived from the development branch.
-- Release branches: Help in preparing a new production release. Typically branched off from the development branch and must be merged back into both development and main branches upon completion.
-- Hotfix branches: Facilitate quick fixes for production issues found in the main branch, allowing developers to address bugs without halting ongoing work in the development branch.
+- Feature and fix branches are branched off `main` and merged back into `main` through a pull request.
+- Each release is a tag on `main` (`20.11.0`, no `v` prefix) with a GitHub Release, made by the release workflows: see [Releasing](docs/releasing.md).

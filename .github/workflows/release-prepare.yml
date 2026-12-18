@@ -1,0 +1,124 @@
+name: Prepare a release
+
+# Started by hand (Actions > Prepare a release > Run workflow) with the version to release.
+# It does what used to be done by hand on a release/<version> branch:
+#   - checks the version: SemVer, no `v` prefix, higher than the last tag, not released yet;
+#   - rebuilds the compiled JS, so the committed bundles match the sources;
+#   - bumps package.json and package-lock.json;
+#   - opens the "Release <version>" pull request, with a draft of the release notes.
+# Merging that pull request publishes the release (see release-publish.yml).
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version to release, e.g. 20.12.0 (no v prefix)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ inputs.version }}
+      BRANCH: release/${{ inputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Check out main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Check the version
+        id: check
+        run: |
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::'$VERSION' is not a version like 20.12.0 (SemVer, no v prefix)."
+            exit 1
+          fi
+          if git rev-parse -q --verify "refs/tags/$VERSION" >/dev/null; then
+            echo "::error::Tag $VERSION already exists."
+            exit 1
+          fi
+          LAST=$(git tag --list '[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | head -n 1)
+          if [[ -n "$LAST" && "$(printf '%s\n%s\n' "$LAST" "$VERSION" | sort -V | tail -n 1)" != "$VERSION" ]]; then
+            echo "::error::$VERSION is not higher than the last release, $LAST."
+            exit 1
+          fi
+          echo "Last release: ${LAST:-none}. New release: $VERSION."
+          echo "last=$LAST" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Rebuild the compiled JS
+        run: npm run build
+
+      - name: Bump the version
+        run: npm version "$VERSION" --no-git-tag-version --allow-same-version
+
+      - name: Draft the release notes
+        env:
+          LAST: ${{ steps.check.outputs.last }}
+        run: |
+          RANGE="${LAST:+$LAST..}HEAD"
+          METADATA=$(git diff --name-only ${LAST:+"$LAST"} HEAD -- Metadata 2>/dev/null || true)
+          {
+            echo "## Purse Identity SFCC Cartridge, $VERSION"
+            echo
+            echo "### Required upgrade steps"
+            echo
+            if [[ -n "$METADATA" ]]; then
+              echo "1. **Import the site metadata again** from \`Metadata/site_template\`. <!-- say what it adds -->"
+            else
+              echo "None."
+            fi
+            echo
+            echo "### Features"
+            echo
+            echo "- <!-- or delete this section -->"
+            echo
+            echo "### Fixes"
+            echo
+            echo "- <!-- one line per fix, written for integrators -->"
+            echo
+            echo "<!-- release-notes-end -->"
+            echo
+            echo "---"
+            echo
+            echo "Everything above the line is published as the release notes when this pull request is merged:"
+            echo "edit it here, in the pull request description. Everything below is not published."
+            echo
+            echo "**Before merging:** validate on a sandbox (\`make deploy\`, see [docs/releasing.md]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/main/docs/releasing.md))."
+            echo
+            if [[ -n "$METADATA" ]]; then
+              echo "**Metadata changed since ${LAST:-the start}** (integrators must re-import it):"
+              echo
+              echo "$METADATA" | sed 's/^/- `/; s/$/`/'
+              echo
+            fi
+            echo "**Changes since ${LAST:-the start}:**"
+            echo
+            git log --first-parent --format='- %s (%h)' "$RANGE"
+          } > "$RUNNER_TEMP/body.md"
+          cat "$RUNNER_TEMP/body.md"
+
+      - name: Open the release pull request
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git switch -c "$BRANCH"
+          git add package.json package-lock.json cartridges/*/cartridge/static
+          git commit -m "Release $VERSION"
+          git push origin "$BRANCH"
+          gh pr create --base main --head "$BRANCH" --title "Release $VERSION" --body-file "$RUNNER_TEMP/body.md"
