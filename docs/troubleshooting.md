@@ -19,7 +19,11 @@ See [Business Manager](business-manager.md#logs) to read them.
 
 | Message | Cause | Fix |
 |---|---|---|
-| `service=reachfive.rest.auth status=ERROR errorCode=401` with `invalid_client` | Wrong client ID or secret in the site preferences. A Management call failing this way means the Management client: signup and login never use it | Copy the ID and the secret again, with the copy button of the console |
+| `service=reachfive.rest.auth status=ERROR errorCode=401` with `invalid_client` | Wrong client ID or secret in the site preferences. A Management call failing this way, such as a profile creation, means the Management client: login never uses it | Copy the ID and the secret again, with the copy button of the console |
+| `ReachFive profile ... was not created because of:` with `error.password.policy` | The SFCC password does not follow the password policy of the Purse Identity account | Align the two password policies. The customer stays logged in on SFCC only |
+| `ReachFive profile ... was not created because of:` with `email_already_exists` | A Purse Identity profile already has this email, but the SFCC customer is not linked to it | Check in the console how that profile was created, and that the signup is closed (see [Transition mode](purse-identity-console.md#transition-mode)) |
+| `[reachFiveInterface.signUp] Purse Identity profile ... was created, but the login that follows failed` | The login of unverified identifiers is forbidden on the account, a captcha or an Access Control rule protects the login, the profile was suspended (leaked password), or MFA is required (`no tkn in the response`) | See [Transition mode](purse-identity-console.md#transition-mode). The customer is logged in on SFCC only |
+| `ReachFive profile ... was not created because of:` with an error about the service `reachfive.users.post` | `services.xml` was not imported after the upgrade | Import it (see [Services](business-manager.md#services)) |
 | `Check reachfive client preferences scope for "offline_access"` | No refresh token | Add `offline_access` to the scopes of the Identity client |
 | A service that is not found | The service is missing from Business Manager | Import `services.xml` (see [Services](business-manager.md#services)) |
 | `No state data` | The callback does not find the state of the request | Known issue, the callback then redirects to `Account-Show` |

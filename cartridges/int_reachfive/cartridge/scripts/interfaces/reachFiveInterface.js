@@ -13,19 +13,13 @@
  * */
 var LocalServiceRegistry = require('dw/svc/LocalServiceRegistry');
 var URLUtils = require('dw/web/URLUtils');
+var Logger = require('dw/system/Logger');
 
 /**
  * Script Modules
  */
 var reachFiveHelper = require('~/cartridge/scripts/helpers/reachFiveHelper');
 var reachfiveSettings = require('*/cartridge/models/reachfiveSettings');
-
-var CustomerMgr = require('dw/customer/CustomerMgr');
-var ServiceRegistry = require('dw/svc/LocalServiceRegistry');
-var Site = require('dw/system/Site');
-var Encoding = require('dw/crypto/Encoding');
-var Bytes = require('dw/util/Bytes');
-var bearer;
 
 /**
  * Constructs and configures a service with a callback.
@@ -72,8 +66,27 @@ function configureService(serviceName, substObj) {
             var jsonResponse = client.text;
             var objResponse = JSON.parse(jsonResponse);
             return objResponse;
-        }
+        },
+        filterLogMessage: filterLogMessage
     });
+}
+
+/**
+ * Masks the secrets of a request or a response in the communication log of the services: the customer passwords sent
+ * to Purse Identity, the client secrets and the tokens.
+ * @param {string} message Log message
+ * @returns {string} The message without the secrets
+ */
+function filterLogMessage(message) {
+    if (!message) {
+        return message;
+    }
+    var secrets = '(?:password|old_password|client_secret|access_token|refresh_token|id_token|tkn)';
+    return String(message)
+        // JSON body: "password":"..."
+        .replace(new RegExp('("' + secrets + '"\\s*:\\s*")(?:[^"\\\\]|\\\\.)*"', 'g'), '$1****"')
+        // Form body or query string: password=...
+        .replace(new RegExp('((?:^|[&?\\s])' + secrets + '=)[^&\\s]*', 'g'), '$1****');
 }
 
 /**
@@ -92,7 +105,6 @@ function mergeObjects(obj1, obj2) {
 
     return result;
 }
-
 
 /**
  * @function
@@ -126,31 +138,11 @@ function generateToken() {
     return (result.ok && result.object) ? result.object.access_token : null;
 }
 
-
 /**
  * @function
  * @description Call Service to have access_token for management API
  * @return {Object} result Obj with ok, object (the token response), token (the access token) and errorMessage
  * */
-/* function generateTokenForManagementAPI() {
-    var requestParams = {
-        grant_type: 'client_credentials',
-        client_id: reachFiveHelper.getReachFiveManagementApiKey(),
-        client_secret: reachFiveHelper.getReachFiveManagementClientSecret(),
-        scope: reachFiveHelper.getReachFiveManagementScope()
-    };
-    // Service Call
-    var service = configureService('reachfive.rest.auth');
-    var serviceResult = service.call(requestParams);
-
-    var result = {
-        ok: serviceResult.ok,
-        token: serviceResult.object && serviceResult.object.access_token,
-        errorMessage: (!serviceResult.ok) ? serviceResult.error + ' ' + serviceResult.errorMessage : ''
-    };
-
-    return result;
-} */
 function generateTokenForManagementAPI() {
     var requestObj = {
         grant_type: 'client_credentials',
@@ -164,27 +156,12 @@ function generateTokenForManagementAPI() {
     return result;
 }
 
-
 /**
  * @function
  * @description Call Service Registry ReachFive. This method is not exposed
  * @param {Object} customFields Custom Fields
  * @return {string} response.auth.accessToken
  * */
-/* function exchangeAuthorizationCodeForIDToken(customFields) {
-    var requestParams = {
-        code: customFields.code,
-        client_id: reachFiveHelper.getReachFiveApiKey(),
-        client_secret: reachFiveHelper.getReachFiveClientSecret(),
-    grant_type: 'authorization_code',
-    return_provider_token: reachfiveSettings.isReachFiveReturnProviderToken,
-        redirect_uri: customFields.redirectUrl || URLUtils.https('ReachFiveController-CallbackReachFiveRequest').toString()
-    };
-    // Service Call
-    var service = configureService('reachfive.rest.auth');
-    var result = service.call(requestParams);
-    return result.object;
-} */
 function exchangeAuthorizationCodeForIDToken(customFields) {
     var requestObj = {
         code: customFields.code,
@@ -197,31 +174,12 @@ function exchangeAuthorizationCodeForIDToken(customFields) {
     return oauthToken(requestObj).object;
 }
 
-
 /**
  * @function
  * @description Retrieve new access_token with refresh_token
  * @param {Object} refreshToken Refresh token
  * @return {Object} response.auth.accessToken
  * */
-/* function retrieveAccessTokenWithRefresh(refreshToken) {
-    var requestParams = {
-        client_id: reachFiveHelper.getReachFiveApiKey(),
-        client_secret: reachFiveHelper.getReachFiveClientSecret(),
-        grant_type: 'refresh_token',
-    refresh_token: refreshToken
-    };
-    // Service Call
-    var service = configureService('reachfive.rest.auth');
-    var serviceResult = service.call(requestParams);
-    var result = {
-        ok: serviceResult.ok,
-        object: serviceResult.object,
-        errorMessage: (!serviceResult.ok) ? serviceResult.error + ' ' + serviceResult.errorMessage : ''
-    };
-
-    return result;
-} */
 function retrieveAccessTokenWithRefresh(refreshToken) {
     var requestObj = {
         client_id: reachFiveHelper.getReachFiveApiKey(),
@@ -231,7 +189,6 @@ function retrieveAccessTokenWithRefresh(refreshToken) {
     };
     return oauthToken(requestObj);
 }
-
 
 /**
  * @function
@@ -261,16 +218,16 @@ function sendVerificationEmail(managementToken, reachFiveExternalID) {
  * @return {Object} Result Obj which contains response result with errorMessage if error
  * */
 function sendVerificationPhone(managementToken, reachFiveExternalID) {
-	var service = configureService('reachfive.verifyphone.post', { user_id: reachFiveExternalID });
-	service.addHeader('Authorization', 'Bearer ' + managementToken);
+    var service = configureService('reachfive.verifyphone.post', { user_id: reachFiveExternalID });
+    service.addHeader('Authorization', 'Bearer ' + managementToken);
 
-	var serviceResult = service.call();
-	var result = {
-		ok: serviceResult.ok,
-		errorMessage: (!serviceResult.ok) ? serviceResult.error + ' ' + serviceResult.errorMessage : ''
-	};
+    var serviceResult = service.call();
+    var result = {
+        ok: serviceResult.ok,
+        errorMessage: (!serviceResult.ok) ? serviceResult.error + ' ' + serviceResult.errorMessage : ''
+    };
 
-	return result;
+    return result;
 }
 
 /**
@@ -390,20 +347,31 @@ function getUserProfile(profileFields) {
 
 /**
  * @function
- * @description Call Service to sign up new customer
+ * @description Creates the Purse Identity profile of a customer that SFCC has just authenticated or registered.
+ *
+ * The profile is created with the Management API, not with `POST /identity/v1/signup`: the signup endpoint can then
+ * be closed on every first-party Identity client of the account, so that nobody can create a profile with the email of
+ * an SFCC customer who is not migrated yet, then link it to that customer through the callback.
+ *
+ * It never throws, a service missing from Business Manager included: the customer is already logged in on SFCC.
  * @param {string} login - customer login name
  * @param {string} password - customer password
  * @param {Object} profile - Customer profile
- * @return {Object} Result Obj which contains response result or errorMessage if error
+ * @return {Object} Result Obj: `object.id` holds the profile ID, `errorMessage` the error when the profile was not
+ * created
  * */
-function signUp(login, password, profile) {
-    var requestParams = {
-        client_id: reachfiveSettings.reach5ApiKey,
-        scope: 'openid profile email phone',
-        data: {
+function createProfile(login, password, profile) {
+    try {
+        var managementToken = generateTokenForManagementAPI();
+        if (!managementToken.ok) {
+            return { ok: false, object: null, errorMessage: managementToken.errorMessage };
+        }
+
+        var userData = {
             given_name: profile.firstName,
             family_name: profile.lastName,
             email: login,
+            // In clear text: Purse Identity applies the password policy of the account, then hashes it.
             password: password,
             consents: {
                 newsletter: {
@@ -411,25 +379,65 @@ function signUp(login, password, profile) {
                     consent_type: 'opt-in'
                 }
             }
-        }
-    };
+        };
 
-    if (profile && profile.phoneHome) {
-        requestParams.data.phone_number = profile.phoneHome;
+        if (profile && profile.phoneHome) {
+            userData.phone_number = profile.phoneHome;
+        }
+
+        var service = configureService('reachfive.users.post', { fields: 'id' });
+        var createResult = callManagementService(service, 'POST', managementToken.token, userData);
+        if (!createResult.ok) {
+            return { ok: false, object: null, errorMessage: createResult.errorMessage };
+        }
+        if (!createResult.object || !createResult.object.id) {
+            return { ok: false, object: null, errorMessage: 'No profile ID in the response of POST /api/v2/users' };
+        }
+
+        return { ok: true, object: { id: createResult.object.id }, errorMessage: '' };
+    } catch (e) {
+        return { ok: false, object: null, errorMessage: e.message };
+    }
+}
+
+/**
+ * @function
+ * @description Creates the Purse Identity profile of a customer that SFCC has just authenticated or registered (see
+ * `createProfile`), then logs them in to get the one-time token that opens the Purse Identity session.
+ *
+ * Purse Identity treats this login as a plain login, not as a login after signup: when the account forbids the login
+ * of unverified identifiers, it fails. The profile is then still created and returned, without `tkn`: the customer
+ * stays logged in on SFCC only, and the profile is not left unlinked.
+ * @param {string} login - customer login name
+ * @param {string} password - customer password
+ * @param {Object} profile - Customer profile
+ * @return {Object} Result Obj: `object.id` holds the profile ID, `object.tkn` the one-time token, or null when the
+ * login failed, `errorMessage` the error when the profile was not created
+ * */
+function signUp(login, password, profile) {
+    var createResult = createProfile(login, password, profile);
+    if (!createResult.ok) {
+        return createResult;
     }
 
-    // Service Call
-    var service = configureService('reachfive.signup.post');
-    service.setRequestMethod('POST');
+    var profileId = createResult.object.id;
+    var loginResult;
+    try {
+        loginResult = passwordLogin({ email: login, password: password });
+    } catch (e) {
+        loginResult = { ok: false, object: null, errorMessage: e.message };
+    }
 
-    var serviceResult = service.call(requestParams);
-    var result = {
-        ok: serviceResult.ok,
-        object: serviceResult.object,
-        errorMessage: (!serviceResult.ok) ? serviceResult.errorMessage : ''
+    var tkn = (loginResult.ok && loginResult.object && loginResult.object.tkn) || null;
+    if (!tkn) {
+        Logger.getLogger('loginReachFive').error('[reachFiveInterface.signUp] Purse Identity profile {0} was created, but the login that follows failed: {1}', profileId, loginResult.errorMessage || 'no tkn in the response');
+    }
+
+    return {
+        ok: true,
+        object: { id: profileId, tkn: tkn },
+        errorMessage: ''
     };
-
-    return result;
 }
 
 /**
@@ -640,6 +648,7 @@ exports.updateProfile = updateProfile;
 exports.updateProfileIdentityAPI = updateProfileIdentityAPI;
 exports.sendVerificationEmail = sendVerificationEmail;
 exports.getUserProfile = getUserProfile;
+exports.createProfile = createProfile;
 exports.signUp = signUp;
 exports.updatePassword = updatePassword;
 exports.oauthToken = oauthToken;
@@ -648,4 +657,5 @@ exports.deleteUser = deleteUser;
 exports.getUserFields = getUserFields;
 exports.getManagementUser = getManagementUser;
 exports.mergeManagementUsers = mergeManagementUsers;
-exports.sendVerificationPhone = sendVerificationPhone ;
+exports.filterLogMessage = filterLogMessage;
+exports.sendVerificationPhone = sendVerificationPhone;

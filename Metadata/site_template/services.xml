@@ -6,10 +6,9 @@
         <password encrypted="true" encryption-type="common.export">C9LlYaCELca1EIgXNiAnmEiLQv4cWAVXGCQWG4mGnTo=</password>
     </service-credential>
 
-    <service-credential service-credential-id="reachfive.signup.post.credentials">
-        <url>https://{reach5Domain}/identity/v1/signup</url>
+    <service-credential service-credential-id="reachfive.users.post.credentials">
+        <url>https://{reach5Domain}/api/v2/users</url>
         <user-id/>
-        <password encrypted="true" encryption-type="common.export">JK0nX/2AV8tgsAarHTPlZ4go9EnI4dGAIQD6ygCwFarZhpcf7uROgaOr6VVXE6Ek</password>
     </service-credential>
 
     <service-credential service-credential-id="reachfive.passwordlogin.post.credentials">
@@ -102,7 +101,7 @@
         <credential-id>reachfive.rest.auth.credentials</credential-id>
     </service>
 
-    <service service-id="reachfive.signup.post">
+    <service service-id="reachfive.users.post">
         <service-type>HTTP</service-type>
         <enabled>true</enabled>
         <log-prefix>reachfive</log-prefix>
@@ -110,7 +109,7 @@
         <force-prd-enabled>false</force-prd-enabled>
         <mock-mode-enabled>false</mock-mode-enabled>
         <profile-id>reachfive.profile</profile-id>
-        <credential-id>reachfive.signup.post.credentials</credential-id>
+        <credential-id>reachfive.users.post.credentials</credential-id>
     </service>
 
     <service service-id="reachfive.passwordlogin.post">
