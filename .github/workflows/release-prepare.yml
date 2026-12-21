@@ -101,6 +101,8 @@ jobs:
             echo
             echo "**Before merging:** validate on a sandbox (\`make deploy\`, see [docs/releasing.md]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/main/docs/releasing.md))."
             echo
+            echo "**Merge with \"Create a merge commit\"**, not squash or rebase: the tag must stay in the history of main."
+            echo
             if [[ -n "$METADATA" ]]; then
               echo "**Metadata changed since ${LAST:-the start}** (integrators must re-import it):"
               echo

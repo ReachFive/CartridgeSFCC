@@ -12,6 +12,7 @@ and approve pull requests**.
    request. The release is frozen from now on: what is merged into `main` afterwards ships in the next release.
 2. **Write the release notes** in the description of the pull request, above `<!-- release-notes-end -->`: required
    upgrade steps (metadata to import, site preferences, templates), features, fixes. Replace every `<!-- ... -->`.
+   These comments only show when editing: *⋯ > Edit* on the description.
 3. **Test on a sandbox:**
 
    ```sh
@@ -22,8 +23,9 @@ and approve pull requests**.
    ```
 
    Import `Metadata/site_template` if it changed. See [Deploying to a sandbox](deployment.md).
-4. **Merge the pull request with a merge commit** (not squash). The workflow tags the last commit of the release
-   branch, publishes the GitHub Release with the notes, and deletes the branch.
+4. **Merge the pull request with "Create a merge commit"** (not squash, not rebase). The pull request was opened by
+   a bot, so *Verify build artifacts are up to date* waits for **Approve and run** first. The workflow then tags the
+   last commit of the release branch, publishes the GitHub Release with the notes, and deletes the branch.
 5. **Check:** `gh release view 20.12.0`.
 
 If the publish fails on the notes: edit the description, then re-run the failed job.
