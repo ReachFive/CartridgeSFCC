@@ -17,12 +17,15 @@ reads the IDs ([`reachfiveSettings.js`](../cartridges/int_reachfive/cartridge/mo
 | Define the API KEY for the Management API | `reach5ManagementApiKey` | ID of the Management client |
 | Define the Client Secret for the Management API | `reach5ManagementClientSecret` | secret of the Management client |
 | Reach Five Management scope | `reach5ManagementScope` | `read:users manage:users` |
-| ReachFive Transition mode | `isReachFiveTransitionActive` | `No` for Full CIAM: the register tab shows the Purse Identity signup widget, which creates the profile on Purse Identity. `Yes` migrates existing SFCC customers: the register tab shows the SFCC form, which creates an SFCC customer only |
+| ReachFive Transition mode | `isReachFiveTransitionActive` | `No` for Full CIAM: the register tab shows the Purse Identity signup widget, which creates the profile on Purse Identity. `Yes` migrates existing SFCC customers: the register tab shows the SFCC form, which creates the SFCC customer and its Purse Identity profile (see [Transition mode](purse-identity-console.md#transition-mode)) |
 | ReachFive Fast Register mode | `isReachFiveFastRegister` | `No` shows a form to complete the profile after a social login |
 
-To create a test account that exists on Purse Identity too, set **ReachFive Transition mode** to `No` (with **ReachFive
-Login utilities** on `Yes`) and sign up from the register tab of the storefront. With `Yes`, the account exists on SFCC
-only.
+To create a test account that exists on Purse Identity too, sign up from the register tab of the storefront, with
+**ReachFive Login utilities** on `Yes`. To create an SFCC customer without a Purse Identity profile, to test its
+migration at first login, create it in **Merchant Tools > Customers > Customers**.
+
+In Transition mode, the login page shows the Purse Identity widget instead of the SFCC form once the browser holds the
+conversion cookie, set by a Purse Identity login. Test the first login of an SFCC customer in a new private window.
 
 The clients are described in [Purse Identity console](purse-identity-console.md). The site preferences take effect on
 the next request: no deployment is needed.
@@ -56,8 +59,8 @@ accounts. A service missing from Business Manager fails at runtime.
 | Service | Call | Client | Used for |
 |---|---|---|---|
 | `reachfive.rest.auth` | `POST /oauth/token` | both | tokens: code exchange, refresh, client credentials |
-| `reachfive.signup.post` | `POST /identity/v1/signup` | Identity | signup from the SFCC forms |
-| `reachfive.passwordlogin.post` | `POST /identity/v1/password/login` | Identity | password check: login in Transition mode, account link form |
+| `reachfive.users.post` | `POST /api/v2/users` | Management | profile creation of an SFCC customer (see [Transition mode](purse-identity-console.md#transition-mode)) |
+| `reachfive.passwordlogin.post` | `POST /identity/v1/password/login` | Identity | password check: login in Transition mode, account link form, one-time token after a profile creation |
 | `reachfive.userinfo.get` | `GET /identity/v1/userinfo` | Identity | profile of the logged-in customer |
 | `reachfive.update.profile.post` | `POST /identity/v1/update-profile` | Identity | profile update by the customer |
 | `reachfive.updateemail.post` | `POST /identity/v1/update-email` | Identity | email update |
@@ -70,8 +73,10 @@ accounts. A service missing from Business Manager fails at runtime.
 | `reachfive.deleteuser` | `DELETE /api/v2/users/{user_id}` | Management | user deletion (`deleteUsers` job) |
 | `reachfive.mergeusers.post` | `POST /api/v2/users/{user_id1}/merge/{user_id2}` | Management | account link form: merge the social profile into the customer's profile |
 
-The services are defined in [`Metadata/site_template/services.xml`](../Metadata/site_template/services.xml). To import
-them:
+The services are defined in [`Metadata/site_template/services.xml`](../Metadata/site_template/services.xml). Import
+them before activating a new code version. The profile creation now uses `reachfive.users.post`, and
+`reachfive.signup.post` is no longer used (it can be deleted). Without the new service, the customer is logged in on SFCC
+only, and the logs show the error. To import them:
 
 1. **Administration > Operations > Import & Export**: **Upload** the file first, in the upload section at the top. The
    import only lists uploaded files.

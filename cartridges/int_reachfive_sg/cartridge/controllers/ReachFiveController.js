@@ -610,14 +610,16 @@ function ajaxLogin() {
             var customerReachFiveProfile = reachFiveApiHelper.getCustomerReachFiveExtProfile(customer);
 
             if (!customerReachFiveProfile) {
-                // Sign up customer R5 account with same login and password
-                var signUpResult = reachFiveService.signUp(username, password, profile);
+                // Create the R5 profile with the same login and password. The browser logs in on Purse Identity
+                // itself afterwards (reachfiveglobal.js), so no login follows here.
+                var signUpResult = reachFiveService.createProfile(username, password, profile);
 
                 if (signUpResult.ok) {
                     Transaction.wrap(function () {
                         customerReachFiveProfile = customer.createExternalProfile(reachFiveProviderId, signUpResult.object.id);
                     });
                 } else {
+                    LOGGER.error('[ReachFiveController-AjaxLogin] ReachFive profile was not created because of: ' + signUpResult.errorMessage);
                     // TODO: Error during new customer registration need to be processed separatly
                     //      Potentially we could return some specific error and block logging
                     //      Or detect signUpResult.errorMessage and based on error display something
@@ -714,8 +716,9 @@ dw.order.Order.ORDER_STATUS_REPLACED
     }
 
     if (profileValidation) {
-        // Sign up customer R5 account with same login and password
-        var signUpResult = reachFiveService.signUp(email, password, profileValidation.profile);
+        // Create the R5 profile with the same login and password. The browser logs in on Purse Identity itself
+        // afterwards (reachfiveglobal.js), so no login follows here.
+        var signUpResult = reachFiveService.createProfile(email, password, profileValidation.profile);
         var customerReachFiveProfile = null;
         var reachFiveProviderId = reachFiveHelper.getReachFiveProviderId();
 
@@ -724,6 +727,7 @@ dw.order.Order.ORDER_STATUS_REPLACED
                 customerReachFiveProfile = profileValidation.createExternalProfile(reachFiveProviderId, signUpResult.object.id);
             });
         } else {
+            LOGGER.error('[ReachFiveController-AjaxSignUp] ReachFive profile was not created because of: ' + signUpResult.errorMessage);
             // TODO: Error during new customer registration need to be processed separatly
             //      Potentially we could return some specific error and block logging
             //      Or detect signUpResult.errorMessage and based on error display something
