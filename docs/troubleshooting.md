@@ -11,7 +11,8 @@
 | `error.logout.redirectUrl.notAllowed` when logging out | The `Login-Logout` URL is not allowed | Add it to **Settings > Security > SSO > Allowed logout callback URLs** |
 | Kakao shows `KOE006` | The Kakao app does not know `https://<account>.reach5.net/login/callback` | Add it to the redirect URIs of the REST API key in Kakao Developers |
 | Kakao asks for consent again | The Purse Identity profile of that Kakao identity was deleted: the deletion unlinks it on the Kakao side | Expected once |
-| An account created on the storefront is not on Purse Identity | **ReachFive Transition mode** is `Yes`: the register tab shows the SFCC form, which creates an SFCC customer only | Set it to `No` (see [Site preferences](business-manager.md#site-preferences)), then sign up again |
+| An account created on the storefront is not on Purse Identity | The profile creation failed: the SFCC customer is created and logged in on SFCC only | Look for `ReachFive profile ... was not created because of:` in the logs (see [Server logs](#server-logs)) |
+| In Transition mode, the login of an SFCC customer not migrated yet fails with `Invalid email or password`, and the SFCC customer exists | The login page shows the Purse Identity widget, which logs in on Purse Identity directly: the browser holds the conversion cookie of a previous Purse Identity login | Log in from a new private window, which shows the SFCC form |
 
 ## Server logs
 
@@ -19,7 +20,12 @@ See [Business Manager](business-manager.md#logs) to read them.
 
 | Message | Cause | Fix |
 |---|---|---|
-| `service=reachfive.rest.auth status=ERROR errorCode=401` with `invalid_client` | Wrong client ID or secret in the site preferences. A Management call failing this way means the Management client: signup and login never use it | Copy the ID and the secret again, with the copy button of the console |
+| `service=reachfive.rest.auth status=ERROR errorCode=401` with `invalid_client` | Wrong client ID or secret in the site preferences. A Management call failing this way, such as a profile creation, means the Management client: login never uses it | Copy the ID and the secret again, with the copy button of the console |
+| `ReachFive profile ... was not created because of:` with `error.password.policy` | The SFCC password does not follow the password policy of the Purse Identity account | Align the two password policies. The customer stays logged in on SFCC only |
+| `ReachFive profile ... was not created because of:` with `Undefined consents with keys newsletter` | The cartridge sends a `newsletter` consent at profile creation, and the Purse Identity account does not define it | Enable the **Consents** feature on the account, and create an opt-in consent with the `newsletter` key (see [Transition mode](purse-identity-console.md#transition-mode)) |
+| `ReachFive profile ... was not created because of:` with `email_already_exists` | A Purse Identity profile already has this email, but the SFCC customer is not linked to it | Check in the console how that profile was created, and that the signup is closed (see [Transition mode](purse-identity-console.md#transition-mode)) |
+| `[reachFiveInterface.signUp] Purse Identity profile ... was created, but the login that follows failed` | The login of unverified identifiers is forbidden on the account, a captcha or an Access Control rule protects the login, the profile was suspended (leaked password), or MFA is required (`no tkn in the response`) | See [Transition mode](purse-identity-console.md#transition-mode). The customer is logged in on SFCC only |
+| `ReachFive profile ... was not created because of:` with an error about the service `reachfive.users.post` | `services.xml` was not imported after the upgrade | Import it (see [Services](business-manager.md#services)) |
 | `Check reachfive client preferences scope for "offline_access"` | No refresh token | Add `offline_access` to the scopes of the Identity client |
 | A service that is not found | The service is missing from Business Manager | Import `services.xml` (see [Services](business-manager.md#services)) |
 | `No state data` | The callback does not find the state of the request | Known issue, the callback then redirects to `Account-Show` |

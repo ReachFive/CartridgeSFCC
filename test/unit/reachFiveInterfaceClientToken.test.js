@@ -28,6 +28,7 @@ function loadInterface(serviceResults, calledServices, externalID) {
             }
         },
         'dw/web/URLUtils': {},
+        'dw/system/Logger': { getLogger: function () { return { warn: function () {} }; } },
         'dw/customer/CustomerMgr': {},
         'dw/system/Site': {},
         'dw/crypto/Encoding': {},
