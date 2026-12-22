@@ -66,8 +66,30 @@ function configureService(serviceName, substObj) {
             var jsonResponse = client.text;
             var objResponse = JSON.parse(jsonResponse);
             return objResponse;
-        }
+        },
+        filterLogMessage: filterLogMessage
     });
+}
+
+/**
+ * Masks the secrets of a request or a response in the communication log of the services, which shows the bodies on
+ * the instances where it is enabled: passwords, client secrets, authorization codes and tokens. The fields are matched
+ * by the end of their name, so that a new token or password field is masked too: `password`, `old_password`,
+ * `client_secret`, `access_token`, `provider_access_token`, `refresh_token`, `id_token`, and also `tkn` and `code`.
+ * The personal data stay readable: they are needed to diagnose a call, and are not credentials.
+ * @param {string} message Log message
+ * @returns {string} The message without the secrets
+ */
+function filterLogMessage(message) {
+    if (!message) {
+        return message;
+    }
+    var secretKey = '(?:[A-Za-z_]*(?:password|secret|token)|tkn|code)';
+    return String(message)
+        // JSON body: "password":"..."
+        .replace(new RegExp('("' + secretKey + '"\\s*:\\s*")(?:[^"\\\\]|\\\\.)*"', 'g'), '$1****"')
+        // Form body or query string: password=...
+        .replace(new RegExp('((?:^|[&?\\s])' + secretKey + '=)[^&\\s]*', 'g'), '$1****');
 }
 
 /**
@@ -638,4 +660,5 @@ exports.deleteUser = deleteUser;
 exports.getUserFields = getUserFields;
 exports.getManagementUser = getManagementUser;
 exports.mergeManagementUsers = mergeManagementUsers;
+exports.filterLogMessage = filterLogMessage;
 exports.sendVerificationPhone = sendVerificationPhone;

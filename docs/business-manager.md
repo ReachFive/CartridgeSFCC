@@ -107,6 +107,12 @@ Search the logs in the **Log Center**, opened from Business Manager, by the text
 The cartridges log in the `loginReachFive` and `reachfive` categories. Whether the warnings are written depends on the
 level set in **Administration > Operations > Custom Log Settings**.
 
+By default, the `service-reachfive` log holds the failed calls only, with the response of Purse Identity. When the
+detailed log of a service is enabled to debug it (`custom.service.reachfive...` category at `INFO` or `DEBUG` in
+**Custom Log Settings**), it holds the request and response bodies too. Passwords, client secrets, authorization codes
+and tokens then show as `****`: any field whose name ends with `password`, `secret` or `token`, and the `tkn` and
+`code` fields. The personal data stay readable.
+
 ## Customers
 
 **Merchant Tools > Customers > Customers**. The **External Profiles** of a customer show the external ID, which is the
