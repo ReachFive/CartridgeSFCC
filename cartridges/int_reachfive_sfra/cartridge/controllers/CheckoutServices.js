@@ -50,6 +50,7 @@ server.append('LoginCustomer', function (req, res, next) {
                     + '] was not created because of:';
 
                 var customerReachFiveProfile = apiHelper.getCustomerReachFiveExtProfile(authenticatedCustomer);
+                var alreadyMigrated = !!customerReachFiveProfile;
 
                 if (customerReachFiveProfile) {
                     errorMessagePrefix = '[CheckoutService-LoginCustomer] ReachFive profile ['
@@ -74,10 +75,17 @@ server.append('LoginCustomer', function (req, res, next) {
                     }
                 }
 
-                if (authResult.ok && authResult.object.loginRefused) {
-                    // Purse Identity refused the login that follows the creation of the profile: the profile stays
-                    // linked, but the customer is logged out of SFCC too (see Account-Login). The error shows as a
-                    // wrong password does.
+                var loginRefused = alreadyMigrated
+                    ? require('*/cartridge/scripts/interfaces/reachFiveInterface').isLoginRefused(authResult)
+                    : authResult.ok && authResult.object.loginRefused;
+
+                if (loginRefused) {
+                    // Purse Identity refused the login, of a customer already migrated or just after the creation of
+                    // the profile: the profile stays linked, but the customer is logged out of SFCC too (see
+                    // Account-Login). The error shows as a wrong password does.
+                    if (!authResult.ok) {
+                        LOGGER.error(errorMessagePrefix + authResult.errorMessage);
+                    }
                     require('dw/customer/CustomerMgr').logoutCustomer(false);
                     require('*/cartridge/scripts/helpers/reachFiveHelper').setReachFiveConversionCookie();
                     res.json({

@@ -84,7 +84,9 @@ Consequences:
   profile stays linked, but the customer is logged out of SFCC too, and the form shows an error
   (`reachfive.login.refused` in `reachfive.properties`). The conversion cookie is set, so that the next login goes
   through the Purse Identity widget, which shows the reason. This applies to `Account-Login`,
-  `Account-SubmitRegistration` and `CheckoutServices-LoginCustomer` (SFRA).
+  `Account-SubmitRegistration` and `CheckoutServices-LoginCustomer` (SFRA). `Account-Login` and
+  `CheckoutServices-LoginCustomer` apply it to the customers already migrated too: otherwise, a second attempt would
+  log them in on SFCC.
 - When Purse Identity cannot be reached for that login (HTTP 5xx or 429, timeout, missing service), or answers
   `invalid_client` or `unauthorized_client` (a wrong Identity client in the site preferences), the profile stays
   linked and the customer stays logged in on SFCC: the Purse Identity session opens at their next login.

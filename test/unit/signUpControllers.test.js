@@ -93,9 +93,10 @@ function fakeCustomer() {
 /**
  * Shared stubs: what the controllers call, recorded in `calls`.
  * @param {Object} signUpResult Result of `signUp`
+ * @param {Object} [loginResult] Result of `loginWithPassword`, for a customer already migrated
  * @returns {Object} Stubs and calls
  */
-function stubs(signUpResult) {
+function stubs(signUpResult, loginResult) {
     var calls = {
         signUp: [], createProfile: [], loginWithPassword: [], tokens: [], errors: [], conversionCookie: 0, logouts: 0
     };
@@ -107,7 +108,7 @@ function stubs(signUpResult) {
         getCustomerReachFiveExtProfile: function (customer) { return customer.existingReachFiveProfile || null; },
         loginWithPassword: function (email, password) {
             calls.loginWithPassword.push({ email: email, password: password });
-            return { ok: true, object: { tkn: 'login-token' } };
+            return loginResult || { ok: true, object: { tkn: 'login-token' } };
         },
         signUp: function (credentials, profile) { return signUp(credentials.email, credentials.password, profile); }
     };
@@ -122,6 +123,7 @@ function stubs(signUpResult) {
         calls: calls,
         apiHelper: apiHelper,
         reachFiveInterface: {
+            isLoginRefused: function (result) { return !result.ok && result.errorCode === 403; },
             signUp: signUp,
             createProfile: function (email, password, profile) {
                 calls.createProfile.push({ email: email, password: password, profile: profile });
@@ -199,10 +201,11 @@ describe('SFRA controllers creating the Purse Identity profile', function () {
          * Runs Account-Login for a customer authenticated by SFCC.
          * @param {Object} signUpResult Result of `signUp`
          * @param {Object} [existingReachFiveProfile] External profile the customer already has
+         * @param {Object} [loginResult] Result of `loginWithPassword`, for a customer already migrated
          * @returns {Object} Stubs, with the calls, and the customer
          */
-        function login(signUpResult, existingReachFiveProfile) {
-            var s = stubs(signUpResult);
+        function login(signUpResult, existingReachFiveProfile, loginResult) {
+            var s = stubs(signUpResult, loginResult);
             var customer = fakeCustomer();
             customer.existingReachFiveProfile = existingReachFiveProfile;
             var res = runRoute(loadAccount(s).Login, {
@@ -254,6 +257,28 @@ describe('SFRA controllers creating the Purse Identity profile', function () {
             expect(run.s.calls.signUp).to.deep.equal([]);
             expect(run.s.calls.loginWithPassword).to.deep.equal([{ email: 'jane@example.com', password: 'Secret-123' }]);
             expect(run.s.calls.tokens).to.deep.equal(['login-token']);
+        });
+
+        it('should log a customer already migrated out of SFCC, set the conversion cookie and answer an error, when Purse Identity refuses the login', function () {
+            var run = login(null, { externalID: 'purse-profile' }, {
+                ok: false, object: null, errorMessage: 'login_forbidden', errorCode: 403
+            });
+
+            expect(run.s.calls.signUp).to.deep.equal([]);
+            expect(run.s.calls.logouts).to.equal(1);
+            expect(run.s.calls.conversionCookie).to.equal(1);
+            expect(run.s.calls.errors[0]).to.contain('login_forbidden');
+            expect(run.res.jsonData).to.deep.equal({ success: false, error: ['msg:reachfive.login.refused'] });
+        });
+
+        it('should keep a customer already migrated logged in on SFCC when Purse Identity cannot be reached', function () {
+            var run = login(null, { externalID: 'purse-profile' }, {
+                ok: false, object: null, errorMessage: 'unavailable', errorCode: 503
+            });
+
+            expect(run.s.calls.logouts).to.equal(0);
+            expect(run.s.calls.errors[0]).to.contain('unavailable');
+            expect(run.res.jsonData).to.equal(undefined);
         });
     });
 
@@ -342,11 +367,14 @@ describe('SFRA controllers creating the Purse Identity profile', function () {
         /**
          * Runs CheckoutServices-LoginCustomer for a customer authenticated by SFCC.
          * @param {Object} signUpResult Result of `signUp`
+         * @param {Object} [existingReachFiveProfile] External profile the customer already has
+         * @param {Object} [loginResult] Result of `loginWithPassword`, for a customer already migrated
          * @returns {Object} Stubs, with the calls, and the customer
          */
-        function checkoutLogin(signUpResult) {
-            var s = stubs(signUpResult);
+        function checkoutLogin(signUpResult, existingReachFiveProfile, loginResult) {
+            var s = stubs(signUpResult, loginResult);
             var customer = fakeCustomer();
+            customer.existingReachFiveProfile = existingReachFiveProfile;
             var server = fakeServer();
             server.formValues.coRegisteredCustomer = {
                 email: { value: 'jane@example.com' },
@@ -359,6 +387,7 @@ describe('SFRA controllers creating the Purse Identity profile', function () {
                 '*/cartridge/models/reachfiveSettings': s.settings,
                 '*/cartridge/scripts/helpers/reachfiveApiHelper': s.apiHelper,
                 '*/cartridge/scripts/helpers/reachFiveHelper': s.reachFiveHelper,
+                '*/cartridge/scripts/interfaces/reachFiveInterface': s.reachFiveInterface,
                 '*/cartridge/models/reachfiveSession': s.ReachfiveSessionModel,
                 'dw/customer/CustomerMgr': s.customerMgr,
                 'dw/web/Resource': s.resource,
@@ -399,6 +428,26 @@ describe('SFRA controllers creating the Purse Identity profile', function () {
             expect(run.res.jsonData).to.deep.equal({
                 error: true, fieldErrors: [], serverErrors: [], customerErrorMessage: 'msg:reachfive.login.refused'
             });
+        });
+
+        it('should log a customer already migrated out of SFCC and answer an error when Purse Identity refuses the login', function () {
+            var run = checkoutLogin(null, { externalID: 'purse-profile' }, {
+                ok: false, object: null, errorMessage: 'login_forbidden', errorCode: 403
+            });
+
+            expect(run.s.calls.signUp).to.deep.equal([]);
+            expect(run.s.calls.logouts).to.equal(1);
+            expect(run.s.calls.conversionCookie).to.equal(1);
+            expect(run.res.jsonData.customerErrorMessage).to.equal('msg:reachfive.login.refused');
+        });
+
+        it('should keep a customer already migrated logged in on SFCC when Purse Identity cannot be reached', function () {
+            var run = checkoutLogin(null, { externalID: 'purse-profile' }, {
+                ok: false, object: null, errorMessage: 'unavailable', errorCode: 503
+            });
+
+            expect(run.s.calls.logouts).to.equal(0);
+            expect(run.res.jsonData).to.equal(undefined);
         });
 
         it('should do nothing, and remove the cached password, when the base route rejected the form before logging in', function () {

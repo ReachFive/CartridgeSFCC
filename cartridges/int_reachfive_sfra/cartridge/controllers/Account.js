@@ -36,6 +36,7 @@ server.append('Login', function (req, res, next) {
 
             // Check does the customer profile already contain reachfive account
             var customerReachFiveProfile = reachFiveApiHelper.getCustomerReachFiveExtProfile(authenticatedCustomer);
+            var alreadyMigrated = !!customerReachFiveProfile;
 
             if (customerReachFiveProfile) {
                 errorMessagePrefix = '[Account-Login] ReachFive profile['
@@ -60,10 +61,17 @@ server.append('Login', function (req, res, next) {
                 }
             }
 
-            if (authResult.ok && authResult.object.loginRefused) {
-                // Purse Identity refused the login that follows the creation of the profile: the profile stays
-                // linked, but the customer is logged out of SFCC too. The conversion cookie shows the Purse Identity
-                // widget at the next login, which then displays the reason of the refusal.
+            var loginRefused = alreadyMigrated
+                ? require('*/cartridge/scripts/interfaces/reachFiveInterface').isLoginRefused(authResult)
+                : authResult.ok && authResult.object.loginRefused;
+
+            if (loginRefused) {
+                // Purse Identity refused the login, of a customer already migrated or just after the creation of the
+                // profile: the profile stays linked, but the customer is logged out of SFCC too. The conversion
+                // cookie shows the Purse Identity widget at the next login, which then displays the reason.
+                if (!authResult.ok) {
+                    LOGGER.error(errorMessagePrefix + authResult.errorMessage);
+                }
                 CustomerMgr.logoutCustomer(false);
                 reachFiveHelper.setReachFiveConversionCookie();
                 res.json({
