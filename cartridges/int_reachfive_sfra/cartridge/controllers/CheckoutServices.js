@@ -22,62 +22,83 @@ server.prepend(
             };
 
             res.setViewData({ reachFiveCache: reachfiveCache });
-
-            this.on('route:BeforeComplete', function (req, res) { // eslint-disable-line no-shadow
-                var viewData = res.getViewData();
-                var authenticatedCustomer = viewData.customerLoginResult.authenticatedCustomer;
-
-                if (!viewData.customerLoginResult.error && authenticatedCustomer) {
-                    var apiHelper = require('*/cartridge/scripts/helpers/reachfiveApiHelper');
-                    var ReachfiveSessionModel = require('*/cartridge/models/reachfiveSession');
-
-                    var email = viewData.reachFiveCache.loginEmail;
-                    var password = viewData.reachFiveCache.loginPassword;
-                    var profile = authenticatedCustomer.profile;
-                    var authResult;
-                    var errorMessagePrefix = '[CheckoutService-LoginCustomer] ReachFive profile ['
-                        + email
-                        + '] was not created because of:';
-
-                    var customerReachFiveProfile = apiHelper.getCustomerReachFiveExtProfile(authenticatedCustomer);
-
-                    if (customerReachFiveProfile) {
-                        errorMessagePrefix = '[CheckoutService-LoginCustomer] ReachFive profile ['
-                            + email
-                            + '] was not logged in because of:';
-
-                        authResult = apiHelper.loginWithPassword(email, password);
-                    } else {
-                        var credentialsObject = {
-                            email: email,
-                            password: password
-                        };
-
-                        authResult = apiHelper.signUp(credentialsObject, profile);
-
-                        if (authResult.ok) {
-                            var reachFiveProviderId = reachfiveSettings.reachFiveProviderId;
-
-                            Transaction.wrap(function () {
-                                customerReachFiveProfile = authenticatedCustomer.createExternalProfile(reachFiveProviderId, authResult.object.id);
-                            });
-                        }
-                    }
-
-                    if (authResult.ok) {
-                        var reachfiveSession = new ReachfiveSessionModel();
-
-                        reachfiveSession.one_time_token = authResult.object.tkn;
-                    } else {
-                        LOGGER.error(errorMessagePrefix + authResult.errorMessage);
-                    }
-                }
-
-                delete viewData.reachFiveCache;
-            });
         }
         return next();
     }
 );
+
+// The Purse Identity part runs in an append, so that its route:BeforeComplete handler runs after the one of the base
+// route, which writes the JSON response: a refused login can then replace that response with an error.
+server.append('LoginCustomer', function (req, res, next) {
+    if (reachfiveSettings.isReachFiveEnabled && reachfiveSettings.isReachFiveTransitionActive) {
+        this.on('route:BeforeComplete', function (req, res) { // eslint-disable-line no-shadow
+            var viewData = res.getViewData();
+            var customerLoginResult = viewData.customerLoginResult;
+            var authenticatedCustomer = customerLoginResult && customerLoginResult.authenticatedCustomer;
+
+            // No login result when the base route rejected the form before logging in
+            if (customerLoginResult && !customerLoginResult.error && authenticatedCustomer) {
+                var apiHelper = require('*/cartridge/scripts/helpers/reachfiveApiHelper');
+                var ReachfiveSessionModel = require('*/cartridge/models/reachfiveSession');
+
+                var email = viewData.reachFiveCache.loginEmail;
+                var password = viewData.reachFiveCache.loginPassword;
+                var profile = authenticatedCustomer.profile;
+                var authResult;
+                var errorMessagePrefix = '[CheckoutService-LoginCustomer] ReachFive profile ['
+                    + email
+                    + '] was not created because of:';
+
+                var customerReachFiveProfile = apiHelper.getCustomerReachFiveExtProfile(authenticatedCustomer);
+
+                if (customerReachFiveProfile) {
+                    errorMessagePrefix = '[CheckoutService-LoginCustomer] ReachFive profile ['
+                        + email
+                        + '] was not logged in because of:';
+
+                    authResult = apiHelper.loginWithPassword(email, password);
+                } else {
+                    var credentialsObject = {
+                        email: email,
+                        password: password
+                    };
+
+                    authResult = apiHelper.signUp(credentialsObject, profile);
+
+                    if (authResult.ok) {
+                        var reachFiveProviderId = reachfiveSettings.reachFiveProviderId;
+
+                        Transaction.wrap(function () {
+                            customerReachFiveProfile = authenticatedCustomer.createExternalProfile(reachFiveProviderId, authResult.object.id);
+                        });
+                    }
+                }
+
+                if (authResult.ok && authResult.object.loginRefused) {
+                    // Purse Identity refused the login that follows the creation of the profile: the profile stays
+                    // linked, but the customer is logged out of SFCC too (see Account-Login). The error shows as a
+                    // wrong password does.
+                    require('dw/customer/CustomerMgr').logoutCustomer(false);
+                    require('*/cartridge/scripts/helpers/reachFiveHelper').setReachFiveConversionCookie();
+                    res.json({
+                        error: true,
+                        fieldErrors: [],
+                        serverErrors: [],
+                        customerErrorMessage: require('dw/web/Resource').msg('reachfive.login.refused', 'reachfive', null)
+                    });
+                } else if (authResult.ok) {
+                    var reachfiveSession = new ReachfiveSessionModel();
+
+                    reachfiveSession.one_time_token = authResult.object.tkn;
+                } else {
+                    LOGGER.error(errorMessagePrefix + authResult.errorMessage);
+                }
+            }
+
+            delete viewData.reachFiveCache;
+        });
+    }
+    return next();
+});
 
 module.exports = server.exports();

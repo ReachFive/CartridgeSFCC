@@ -10,13 +10,24 @@ var CONTROLLERS = '../../cartridges/int_reachfive_sfra/cartridge/controllers/';
 
 /**
  * SFRA `server` module that records the middleware of each route.
- * @returns {Object} The fake server; `routes` holds the last function given for each route
+ * @returns {Object} The fake server; `routes` holds, for each route, a function that runs the middleware given by
+ * `prepend` then `append`, in that order, as SFRA chains them around the base route
  */
 function fakeServer() {
     var routes = {};
+    var chains = {};
     var forms = {};
     var register = function (name) {
-        routes[name] = arguments[arguments.length - 1];
+        var step = arguments[arguments.length - 1];
+        if (!chains[name]) {
+            chains[name] = [];
+            routes[name] = function (req, res, next) {
+                var self = this;
+                chains[name].forEach(function (chainStep) { chainStep.call(self, req, res, function () {}); });
+                next();
+            };
+        }
+        chains[name].push(step);
     };
     return {
         routes: routes,
@@ -54,8 +65,12 @@ function runRoute(handler, req, viewData) {
         },
         json: function (data) { this.jsonData = data; }
     };
-    handler.call({ on: function (name, callback) { events[name] = callback; } }, req, res, function () {});
-    Object.keys(events).forEach(function (name) { events[name](req, res); });
+    handler.call({
+        on: function (name, callback) { (events[name] = events[name] || []).push(callback); }
+    }, req, res, function () {});
+    ['route:BeforeComplete', 'route:Complete'].forEach(function (name) {
+        (events[name] || []).forEach(function (callback) { callback(req, res); });
+    });
     return res;
 }
 
@@ -82,7 +97,7 @@ function fakeCustomer() {
  */
 function stubs(signUpResult) {
     var calls = {
-        signUp: [], createProfile: [], loginWithPassword: [], tokens: [], errors: [], conversionCookie: 0
+        signUp: [], createProfile: [], loginWithPassword: [], tokens: [], errors: [], conversionCookie: 0, logouts: 0
     };
     var signUp = function (email, password, profile) {
         calls.signUp.push({ email: email, password: password, profile: profile });
@@ -134,7 +149,12 @@ function stubs(signUpResult) {
                 };
             }
         },
-        transaction: { wrap: function (callback) { return callback(); } }
+        transaction: { wrap: function (callback) { return callback(); } },
+        customerMgr: {
+            getCustomerByLogin: function () { return null; },
+            logoutCustomer: function () { calls.logouts += 1; }
+        },
+        resource: { msg: function (key) { return 'msg:' + key; } }
     };
 }
 
@@ -152,7 +172,8 @@ function loadAccount(s) {
         '*/cartridge/scripts/middleware/consentTracking': {},
         'dw/system/Transaction': s.transaction,
         'dw/web/URLUtils': { url: function () { return 'url'; } },
-        'dw/customer/CustomerMgr': { getCustomerByLogin: function () { return null; } },
+        'dw/customer/CustomerMgr': s.customerMgr,
+        'dw/web/Resource': s.resource,
         '*/cartridge/scripts/helpers/reachFiveHelper': s.reachFiveHelper,
         '*/cartridge/scripts/helpers/reachfiveApiHelper': s.apiHelper,
         '*/cartridge/models/reachfiveSettings': s.settings,
@@ -184,10 +205,10 @@ describe('SFRA controllers creating the Purse Identity profile', function () {
             var s = stubs(signUpResult);
             var customer = fakeCustomer();
             customer.existingReachFiveProfile = existingReachFiveProfile;
-            runRoute(loadAccount(s).Login, {
+            var res = runRoute(loadAccount(s).Login, {
                 form: { loginEmail: 'jane@example.com', loginPassword: 'Secret-123' }
             }, { authenticatedCustomer: customer });
-            return { s: s, customer: customer };
+            return { s: s, customer: customer, res: res };
         }
 
         it('should create the profile of a customer not migrated yet, link it, and keep the one-time token', function () {
@@ -199,12 +220,23 @@ describe('SFRA controllers creating the Purse Identity profile', function () {
             expect(run.s.calls.errors).to.deep.equal([]);
         });
 
-        it('should link the profile without opening the Purse Identity session when the login after the creation failed', function () {
-            var run = login({ ok: true, object: { id: 'purse-profile', tkn: null }, errorMessage: '' });
+        it('should link the profile, and keep the customer logged in on SFCC, when Purse Identity cannot be reached for the login after the creation', function () {
+            var run = login({ ok: true, object: { id: 'purse-profile', tkn: null, loginRefused: false }, errorMessage: '' });
 
             expect(run.customer.externalProfiles).to.deep.equal([{ providerId: 'reachfive', externalId: 'purse-profile' }]);
             expect(run.s.calls.tokens).to.deep.equal([null]);
-            expect(run.s.calls.errors).to.deep.equal([]);
+            expect(run.s.calls.logouts).to.equal(0);
+            expect(run.res.jsonData).to.equal(undefined);
+        });
+
+        it('should link the profile, log the customer out of SFCC, set the conversion cookie and answer an error, when Purse Identity refuses the login after the creation', function () {
+            var run = login({ ok: true, object: { id: 'purse-profile', tkn: null, loginRefused: true }, errorMessage: '' });
+
+            expect(run.customer.externalProfiles).to.deep.equal([{ providerId: 'reachfive', externalId: 'purse-profile' }]);
+            expect(run.s.calls.tokens).to.deep.equal([]);
+            expect(run.s.calls.logouts).to.equal(1);
+            expect(run.s.calls.conversionCookie).to.equal(1);
+            expect(run.res.jsonData).to.deep.equal({ success: false, error: ['msg:reachfive.login.refused'] });
         });
 
         it('should log the error, and link nothing, when the profile is not created', function () {
@@ -234,13 +266,13 @@ describe('SFRA controllers creating the Purse Identity profile', function () {
         function register(signUpResult) {
             var s = stubs(signUpResult);
             var customer = fakeCustomer();
-            runRoute(loadAccount(s).SubmitRegistration, {}, {
+            var res = runRoute(loadAccount(s).SubmitRegistration, {}, {
                 validForm: true,
                 email: 'jane@example.com',
                 password: 'Secret-123',
                 authenticatedCustomer: customer
             });
-            return { s: s, customer: customer };
+            return { s: s, customer: customer, res: res };
         }
 
         it('should create and link the profile, keep the one-time token and set the conversion cookie', function () {
@@ -252,11 +284,36 @@ describe('SFRA controllers creating the Purse Identity profile', function () {
             expect(run.s.calls.conversionCookie).to.equal(1);
         });
 
-        it('should link the profile when the login after the creation failed', function () {
-            var run = register({ ok: true, object: { id: 'purse-profile', tkn: null }, errorMessage: '' });
+        it('should link the profile, and keep the customer logged in on SFCC, when Purse Identity cannot be reached for the login after the creation', function () {
+            var run = register({ ok: true, object: { id: 'purse-profile', tkn: null, loginRefused: false }, errorMessage: '' });
 
             expect(run.customer.externalProfiles).to.deep.equal([{ providerId: 'reachfive', externalId: 'purse-profile' }]);
             expect(run.s.calls.tokens).to.deep.equal([null]);
+            expect(run.s.calls.logouts).to.equal(0);
+            expect(run.res.jsonData).to.equal(undefined);
+        });
+
+        it('should link the profile, log the customer out of SFCC, set the conversion cookie and answer an error, when Purse Identity refuses the login after the creation', function () {
+            var run = register({ ok: true, object: { id: 'purse-profile', tkn: null, loginRefused: true }, errorMessage: '' });
+
+            expect(run.customer.externalProfiles).to.deep.equal([{ providerId: 'reachfive', externalId: 'purse-profile' }]);
+            expect(run.s.calls.tokens).to.deep.equal([]);
+            expect(run.s.calls.logouts).to.equal(1);
+            expect(run.s.calls.conversionCookie).to.equal(1);
+            expect(run.res.jsonData).to.deep.equal({ success: false, error: ['msg:reachfive.login.refused'] });
+        });
+
+        it('should create the profile in route:BeforeComplete, so that it can still change the JSON response', function () {
+            var s = stubs({ ok: true, object: { id: 'purse-profile', tkn: 'signup-token' } });
+            var registered = [];
+            loadAccount(s).SubmitRegistration.call({
+                on: function (name) { registered.push(name); }
+            }, {}, {
+                getViewData: function () { return { validForm: true }; },
+                setViewData: function () {}
+            }, function () {});
+
+            expect(registered).to.deep.equal(['route:BeforeComplete']);
         });
 
         it('should log the error, and link nothing, when the profile is not created', function () {
@@ -301,13 +358,18 @@ describe('SFRA controllers creating the Purse Identity profile', function () {
                 'dw/system/Transaction': s.transaction,
                 '*/cartridge/models/reachfiveSettings': s.settings,
                 '*/cartridge/scripts/helpers/reachfiveApiHelper': s.apiHelper,
+                '*/cartridge/scripts/helpers/reachFiveHelper': s.reachFiveHelper,
                 '*/cartridge/models/reachfiveSession': s.ReachfiveSessionModel,
+                'dw/customer/CustomerMgr': s.customerMgr,
+                'dw/web/Resource': s.resource,
                 'dw/system/Logger': s.logger
             });
-            runRoute(server.routes.LoginCustomer, {}, {
+            var res = runRoute(server.routes.LoginCustomer, {}, {
                 customerLoginResult: { error: false, authenticatedCustomer: customer }
             });
-            return { s: s, customer: customer };
+            return {
+                s: s, customer: customer, res: res, server: server
+            };
         }
 
         it('should create and link the profile, and keep the one-time token', function () {
@@ -318,11 +380,67 @@ describe('SFRA controllers creating the Purse Identity profile', function () {
             expect(run.s.calls.tokens).to.deep.equal(['signup-token']);
         });
 
-        it('should link the profile when the login after the creation failed', function () {
-            var run = checkoutLogin({ ok: true, object: { id: 'purse-profile', tkn: null }, errorMessage: '' });
+        it('should link the profile, and keep the customer logged in on SFCC, when Purse Identity cannot be reached for the login after the creation', function () {
+            var run = checkoutLogin({ ok: true, object: { id: 'purse-profile', tkn: null, loginRefused: false }, errorMessage: '' });
 
             expect(run.customer.externalProfiles).to.deep.equal([{ providerId: 'reachfive', externalId: 'purse-profile' }]);
             expect(run.s.calls.tokens).to.deep.equal([null]);
+            expect(run.s.calls.logouts).to.equal(0);
+            expect(run.res.jsonData).to.equal(undefined);
+        });
+
+        it('should link the profile, log the customer out of SFCC, set the conversion cookie and answer an error, when Purse Identity refuses the login after the creation', function () {
+            var run = checkoutLogin({ ok: true, object: { id: 'purse-profile', tkn: null, loginRefused: true }, errorMessage: '' });
+
+            expect(run.customer.externalProfiles).to.deep.equal([{ providerId: 'reachfive', externalId: 'purse-profile' }]);
+            expect(run.s.calls.tokens).to.deep.equal([]);
+            expect(run.s.calls.logouts).to.equal(1);
+            expect(run.s.calls.conversionCookie).to.equal(1);
+            expect(run.res.jsonData).to.deep.equal({
+                error: true, fieldErrors: [], serverErrors: [], customerErrorMessage: 'msg:reachfive.login.refused'
+            });
+        });
+
+        it('should do nothing, and remove the cached password, when the base route rejected the form before logging in', function () {
+            var s = stubs({ ok: true, object: { id: 'purse-profile', tkn: 'signup-token' } });
+            var server = fakeServer();
+            server.formValues.coRegisteredCustomer = { email: { value: 'jane@example.com' }, password: { value: 'Secret-123' } };
+            proxyquire(CONTROLLERS + 'CheckoutServices', {
+                server: server,
+                '*/cartridge/scripts/middleware/csrf': {},
+                'dw/system/Transaction': s.transaction,
+                '*/cartridge/models/reachfiveSettings': s.settings,
+                '*/cartridge/scripts/helpers/reachfiveApiHelper': s.apiHelper,
+                '*/cartridge/models/reachfiveSession': s.ReachfiveSessionModel,
+                'dw/system/Logger': s.logger
+            });
+
+            var res = runRoute(server.routes.LoginCustomer, {}, {});
+
+            expect(s.calls.signUp).to.deep.equal([]);
+            expect(res.viewData).to.not.have.property('reachFiveCache');
+        });
+
+        it('should cache the credentials in a prepend, and create the profile in an append, after the base route', function () {
+            var s = stubs({ ok: true, object: { id: 'purse-profile', tkn: 'signup-token' } });
+            var methods = [];
+            var server = fakeServer();
+            ['prepend', 'append'].forEach(function (method) {
+                var register = server[method];
+                server[method] = function (name) {
+                    methods.push(method + ' ' + name);
+                    register.apply(server, arguments);
+                };
+            });
+            proxyquire(CONTROLLERS + 'CheckoutServices', {
+                server: server,
+                '*/cartridge/scripts/middleware/csrf': {},
+                'dw/system/Transaction': s.transaction,
+                '*/cartridge/models/reachfiveSettings': s.settings,
+                'dw/system/Logger': s.logger
+            });
+
+            expect(methods).to.deep.equal(['prepend LoginCustomer', 'append LoginCustomer']);
         });
 
         it('should log the error, and link nothing, when the profile is not created', function () {

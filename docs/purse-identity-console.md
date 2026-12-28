@@ -79,14 +79,20 @@ Consequences:
   signup email of Purse Identity becomes available when the account moves to Full CIAM.
 - Purse Identity emits a `managed_user_created` event, not a `signup` event: the pre-event webhooks and the Access
   Control rules of the signup do not run, those of the login do.
-- With the data breach detection set to suspend on login, a profile created with a leaked password is suspended by the
-  login that follows: it is linked, but the customer is logged in on SFCC only.
+- When Purse Identity refuses the login that follows the creation (HTTP 4xx, except 429: an Access Control rule, a
+  captcha, a profile suspended by the data breach detection, the login of unverified identifiers forbidden), the
+  profile stays linked, but the customer is logged out of SFCC too, and the form shows an error
+  (`reachfive.login.refused` in `reachfive.properties`). The conversion cookie is set, so that the next login goes
+  through the Purse Identity widget, which shows the reason. This applies to `Account-Login`,
+  `Account-SubmitRegistration` and `CheckoutServices-LoginCustomer` (SFRA).
+- When Purse Identity cannot be reached for that login (HTTP 5xx or 429, timeout, missing service), the profile stays
+  linked and the customer stays logged in on SFCC: the Purse Identity session opens at their next login.
 - The one-time token of the login holds the IP of the storefront server, not the IP of the browser that uses it.
   Purse Identity logs the mismatch, as for the customers already migrated, whose login goes through the server too.
 - The login that follows the creation is a plain login, not a login after signup. With **Forbid unverified identifiers
-  login** (or an Access Control rule on the login of unverified identifiers), it fails while the email is not verified:
-  the profile is created and linked, but the customer is logged in on SFCC only. Do not enable it on such accounts.
-  The settings about the login after signup never apply.
+  login** (or an Access Control rule on the login of unverified identifiers), it fails while the email is not verified,
+  and Purse Identity sends no verification email: every customer migrated by the cartridge is logged out, then cannot
+  log in on Purse Identity. Do not enable it on such accounts. The settings about the login after signup never apply.
 
 ## Logout URL
 

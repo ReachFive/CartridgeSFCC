@@ -383,17 +383,31 @@ function createProfile(login, password, profile) {
 
 /**
  * @function
+ * @description Tells whether Purse Identity refused a login with a rule of the account, such as an Access Control
+ * rule, the login of unverified identifiers forbidden, a captcha or a suspended profile: an HTTP 4xx answer, except
+ * 429 (rate limit). A 5xx answer, a timeout or a missing service is an outage, not a refusal.
+ * @param {Object} loginResult - Result of `passwordLogin`
+ * @return {boolean} True when Purse Identity refused the login
+ * */
+function isLoginRefused(loginResult) {
+    var code = loginResult && loginResult.errorCode;
+    return !loginResult.ok && code >= 400 && code < 500 && code !== 429;
+}
+
+/**
+ * @function
  * @description Creates the Purse Identity profile of a customer that SFCC has just authenticated or registered (see
  * `createProfile`), then logs them in to get the one-time token that opens the Purse Identity session.
  *
- * Purse Identity treats this login as a plain login, not as a login after signup: when the account forbids the login
- * of unverified identifiers, it fails. The profile is then still created and returned, without `tkn`: the customer
- * stays logged in on SFCC only, and the profile is not left unlinked.
+ * Purse Identity treats this login as a plain login, not as a login after signup. When it fails, the profile is still
+ * created and returned, without `tkn`, so that it is linked to the customer. `loginRefused` then tells the caller
+ * whether Purse Identity refused the login with a rule of the account (see `isLoginRefused`), or could not be reached.
  * @param {string} login - customer login name
  * @param {string} password - customer password
  * @param {Object} profile - Customer profile
  * @return {Object} Result Obj: `object.id` holds the profile ID, `object.tkn` the one-time token, or null when the
- * login failed, `errorMessage` the error when the profile was not created
+ * login failed, `object.loginRefused` whether Purse Identity refused that login, `errorMessage` the error when the
+ * profile was not created
  * */
 function signUp(login, password, profile) {
     var createResult = createProfile(login, password, profile);
@@ -416,7 +430,7 @@ function signUp(login, password, profile) {
 
     return {
         ok: true,
-        object: { id: profileId, tkn: tkn },
+        object: { id: profileId, tkn: tkn, loginRefused: !tkn && isLoginRefused(loginResult) },
         errorMessage: ''
     };
 }
@@ -489,7 +503,7 @@ function oauthToken(requestObj) {
 /**
  * @description User logs in with a password
  * @param {Object} requestFields request fields object
- * @returns {Object} request result
+ * @returns {Object} request result, with `errorCode` the HTTP status code when the call failed
  */
 function passwordLogin(requestFields) {
     var baseFields = {
@@ -506,7 +520,9 @@ function passwordLogin(requestFields) {
     var result = {
         ok: serviceResult.ok,
         object: serviceResult.object,
-        errorMessage: (!serviceResult.ok) ? serviceResult.errorMessage : ''
+        errorMessage: (!serviceResult.ok) ? serviceResult.errorMessage : '',
+        // HTTP status code of the failed call, to tell a refusal of Purse Identity from an outage
+        errorCode: (!serviceResult.ok) ? serviceResult.error : null
     };
 
     return result;

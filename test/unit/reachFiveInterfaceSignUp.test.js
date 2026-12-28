@@ -96,7 +96,7 @@ describe('reachFiveInterface.signUp', function () {
 
         var result = loaded.reachFiveInterface.signUp('jane@example.com', 'Secret-123', PROFILE);
 
-        expect(result).to.deep.equal({ ok: true, object: { id: 'purse-profile', tkn: 'one-time-token' }, errorMessage: '' });
+        expect(result).to.deep.equal({ ok: true, object: { id: 'purse-profile', tkn: 'one-time-token', loginRefused: false }, errorMessage: '' });
         expect(loaded.requests.map(function (request) { return request.service; })).to.deep.equal([
             'reachfive.rest.auth',
             'reachfive.users.post',
@@ -178,23 +178,47 @@ describe('reachFiveInterface.signUp', function () {
         expect(loaded.requests).to.have.length(2);
     });
 
-    it('should return the created profile without token, and log an error, when the login fails', function () {
-        var loaded = loadInterface(failing('reachfive.passwordlogin.post', { ok: false, errorMessage: 'unverified_identifier' }));
+    it('should return the created profile without token, flagged as refused, when Purse Identity refuses the login', function () {
+        var loaded = loadInterface(failing('reachfive.passwordlogin.post', { ok: false, error: 403, errorMessage: 'login_forbidden' }));
 
         var result = loaded.reachFiveInterface.signUp('jane@example.com', 'Secret-123', PROFILE);
 
-        expect(result).to.deep.equal({ ok: true, object: { id: 'purse-profile', tkn: null }, errorMessage: '' });
+        expect(result).to.deep.equal({ ok: true, object: { id: 'purse-profile', tkn: null, loginRefused: true }, errorMessage: '' });
         expect(loaded.errors).to.have.length(1);
-        expect(loaded.errors[0].slice(1)).to.deep.equal(['purse-profile', 'unverified_identifier']);
+        expect(loaded.errors[0].slice(1)).to.deep.equal(['purse-profile', 'login_forbidden']);
         expect(JSON.stringify(loaded.errors)).to.not.contain('Secret-123');
     });
 
-    it('should return tkn null, and log an error, when the login answers without tkn', function () {
-        var loaded = loadInterface(failing('reachfive.passwordlogin.post', { ok: true, object: { mfa_required: true } }));
+    [400, 401, 403].forEach(function (code) {
+        it('should flag the login as refused when Purse Identity answers ' + code, function () {
+            var loaded = loadInterface(failing('reachfive.passwordlogin.post', { ok: false, error: code, errorMessage: 'refused' }));
+
+            expect(loaded.reachFiveInterface.signUp('jane@example.com', 'Secret-123', PROFILE).object.loginRefused).to.equal(true);
+        });
+    });
+
+    [429, 500, 503].forEach(function (code) {
+        it('should not flag the login as refused, as an outage, when Purse Identity answers ' + code, function () {
+            var loaded = loadInterface(failing('reachfive.passwordlogin.post', { ok: false, error: code, errorMessage: 'unavailable' }));
+
+            var result = loaded.reachFiveInterface.signUp('jane@example.com', 'Secret-123', PROFILE);
+
+            expect(result).to.deep.equal({ ok: true, object: { id: 'purse-profile', tkn: null, loginRefused: false }, errorMessage: '' });
+        });
+    });
+
+    it('should not flag the login as refused, as an outage, when the call has no HTTP answer (timeout)', function () {
+        var loaded = loadInterface(failing('reachfive.passwordlogin.post', { ok: false, error: 0, errorMessage: 'timeout' }));
+
+        expect(loaded.reachFiveInterface.signUp('jane@example.com', 'Secret-123', PROFILE).object.loginRefused).to.equal(false);
+    });
+
+    it('should return tkn null, not refused, and log an error, when the login answers without tkn', function () {
+        var loaded = loadInterface(failing('reachfive.passwordlogin.post', { ok: true, object: {} }));
 
         var result = loaded.reachFiveInterface.signUp('jane@example.com', 'Secret-123', PROFILE);
 
-        expect(result).to.deep.equal({ ok: true, object: { id: 'purse-profile', tkn: null }, errorMessage: '' });
+        expect(result).to.deep.equal({ ok: true, object: { id: 'purse-profile', tkn: null, loginRefused: false }, errorMessage: '' });
         expect(loaded.errors).to.have.length(1);
     });
 
@@ -226,12 +250,12 @@ describe('reachFiveInterface.signUp', function () {
         expect(result).to.deep.equal({ ok: false, object: null, errorMessage: 'Service reachfive.users.post not found' });
     });
 
-    it('should return the created profile without tkn when the login service is missing', function () {
+    it('should return the created profile without tkn, not refused, when the login service is missing', function () {
         var loaded = loadInterface(SUCCESS, ['reachfive.passwordlogin.post']);
 
         var result = loaded.reachFiveInterface.signUp('jane@example.com', 'Secret-123', PROFILE);
 
-        expect(result).to.deep.equal({ ok: true, object: { id: 'purse-profile', tkn: null }, errorMessage: '' });
+        expect(result).to.deep.equal({ ok: true, object: { id: 'purse-profile', tkn: null, loginRefused: false }, errorMessage: '' });
         expect(loaded.errors[0].slice(1)).to.deep.equal(['purse-profile', 'Service reachfive.passwordlogin.post not found']);
     });
 });
@@ -256,5 +280,27 @@ describe('reachFiveInterface.createProfile', function () {
         var result = loaded.reachFiveInterface.createProfile('jane@example.com', 'Secret-123', PROFILE);
 
         expect(result).to.deep.equal({ ok: false, object: null, errorMessage: 'email_already_exists' });
+    });
+});
+
+describe('reachFiveInterface.passwordLogin', function () {
+    it('should return the HTTP status code of a failed call', function () {
+        var loaded = loadInterface(failing('reachfive.passwordlogin.post', { ok: false, error: 403, errorMessage: 'login_forbidden' }));
+
+        var result = loaded.reachFiveInterface.passwordLogin({ email: 'jane@example.com', password: 'Secret-123' });
+
+        expect(result).to.deep.equal({
+            ok: false, object: undefined, errorMessage: 'login_forbidden', errorCode: 403
+        });
+    });
+
+    it('should return no error code when the call succeeds', function () {
+        var loaded = loadInterface(SUCCESS);
+
+        var result = loaded.reachFiveInterface.passwordLogin({ email: 'jane@example.com', password: 'Secret-123' });
+
+        expect(result).to.deep.equal({
+            ok: true, object: { tkn: 'one-time-token' }, errorMessage: '', errorCode: null
+        });
     });
 });
