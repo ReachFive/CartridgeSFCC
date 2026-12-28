@@ -85,7 +85,8 @@ Consequences:
   (`reachfive.login.refused` in `reachfive.properties`). The conversion cookie is set, so that the next login goes
   through the Purse Identity widget, which shows the reason. This applies to `Account-Login`,
   `Account-SubmitRegistration` and `CheckoutServices-LoginCustomer` (SFRA).
-- When Purse Identity cannot be reached for that login (HTTP 5xx or 429, timeout, missing service), the profile stays
+- When Purse Identity cannot be reached for that login (HTTP 5xx or 429, timeout, missing service), or answers
+  `invalid_client` or `unauthorized_client` (a wrong Identity client in the site preferences), the profile stays
   linked and the customer stays logged in on SFCC: the Purse Identity session opens at their next login.
 - The one-time token of the login holds the IP of the storefront server, not the IP of the browser that uses it.
   Purse Identity logs the mismatch, as for the customers already migrated, whose login goes through the server too.

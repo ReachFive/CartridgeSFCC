@@ -207,6 +207,24 @@ describe('reachFiveInterface.signUp', function () {
         });
     });
 
+    ['invalid_client', 'unauthorized_client'].forEach(function (error) {
+        it('should not flag the login as refused when Purse Identity answers ' + error + ', an error of the configuration', function () {
+            var loaded = loadInterface(failing('reachfive.passwordlogin.post', {
+                ok: false, error: 401, errorMessage: JSON.stringify({ error: error, error_description: 'Invalid client' })
+            }));
+
+            expect(loaded.reachFiveInterface.signUp('jane@example.com', 'Secret-123', PROFILE).object.loginRefused).to.equal(false);
+        });
+    });
+
+    it('should flag the login as refused when Purse Identity answers a JSON error of the account rules', function () {
+        var loaded = loadInterface(failing('reachfive.passwordlogin.post', {
+            ok: false, error: 403, errorMessage: JSON.stringify({ error: 'login_forbidden', error_message_key: 'error.accessControl.login.forbidden' })
+        }));
+
+        expect(loaded.reachFiveInterface.signUp('jane@example.com', 'Secret-123', PROFILE).object.loginRefused).to.equal(true);
+    });
+
     it('should not flag the login as refused, as an outage, when the call has no HTTP answer (timeout)', function () {
         var loaded = loadInterface(failing('reachfive.passwordlogin.post', { ok: false, error: 0, errorMessage: 'timeout' }));
 
@@ -302,5 +320,14 @@ describe('reachFiveInterface.passwordLogin', function () {
         expect(result).to.deep.equal({
             ok: true, object: { tkn: 'one-time-token' }, errorMessage: '', errorCode: null
         });
+    });
+});
+
+describe('reachFiveInterface.isLoginRefused', function () {
+    var isLoginRefused = loadInterface(SUCCESS).reachFiveInterface.isLoginRefused;
+
+    it('should not flag a successful login, or no result', function () {
+        expect(isLoginRefused({ ok: true, object: { tkn: 'one-time-token' } })).to.equal(false);
+        expect(isLoginRefused(null)).to.equal(false);
     });
 });

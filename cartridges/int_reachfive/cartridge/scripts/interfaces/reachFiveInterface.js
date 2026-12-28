@@ -382,16 +382,35 @@ function createProfile(login, password, profile) {
 }
 
 /**
+ * Errors of Purse Identity that come from the configuration of the cartridge, not from a rule of the account: the
+ * Identity client is unknown, or is not a first-party client.
+ */
+var CONFIGURATION_ERRORS = ['invalid_client', 'unauthorized_client'];
+
+/**
  * @function
  * @description Tells whether Purse Identity refused a login with a rule of the account, such as an Access Control
  * rule, the login of unverified identifiers forbidden, a captcha or a suspended profile: an HTTP 4xx answer, except
- * 429 (rate limit). A 5xx answer, a timeout or a missing service is an outage, not a refusal.
+ * 429 (rate limit) and the errors of the configuration of the cartridge (`invalid_client`, `unauthorized_client`),
+ * which would refuse every customer. A 5xx answer, a timeout or a missing service is an outage, not a refusal.
  * @param {Object} loginResult - Result of `passwordLogin`
  * @return {boolean} True when Purse Identity refused the login
  * */
 function isLoginRefused(loginResult) {
-    var code = loginResult && loginResult.errorCode;
-    return !loginResult.ok && code >= 400 && code < 500 && code !== 429;
+    if (!loginResult || loginResult.ok) {
+        return false;
+    }
+    var code = loginResult.errorCode;
+    if (!(code >= 400 && code < 500) || code === 429) {
+        return false;
+    }
+    var error = null;
+    try {
+        error = JSON.parse(loginResult.errorMessage).error;
+    } catch (e) {
+        // Not a JSON answer of Purse Identity: the HTTP code alone decides
+    }
+    return CONFIGURATION_ERRORS.indexOf(error) === -1;
 }
 
 /**
@@ -646,6 +665,7 @@ exports.updateProfileIdentityAPI = updateProfileIdentityAPI;
 exports.sendVerificationEmail = sendVerificationEmail;
 exports.getUserProfile = getUserProfile;
 exports.createProfile = createProfile;
+exports.isLoginRefused = isLoginRefused;
 exports.signUp = signUp;
 exports.updatePassword = updatePassword;
 exports.oauthToken = oauthToken;
