@@ -13,6 +13,8 @@
 | Kakao asks for consent again | The Purse Identity profile of that Kakao identity was deleted: the deletion unlinks it on the Kakao side | Expected once |
 | An account created on the storefront is not on Purse Identity | The profile creation failed: the SFCC customer is created and logged in on SFCC only | Look for `ReachFive profile ... was not created because of:` in the logs (see [Server logs](#server-logs)) |
 | In Transition mode, the login of an SFCC customer not migrated yet fails with `Invalid email or password`, and the SFCC customer exists | The login page shows the Purse Identity widget, which logs in on Purse Identity directly: the browser holds the conversion cookie of a previous Purse Identity login | Log in from a new private window, which shows the SFCC form |
+| *CSRF Token Mismatch* after `We could not complete your login`, when logging in again from the same page | Purse Identity refused the login: the customer was logged out, which changed the SFCC session, and the token of the form no longer matches | Expected. Reload the page: it shows the Purse Identity widget, which gives the reason of the refusal |
+| The basket looks empty after `We could not complete your login` at checkout | The customer was logged out: the basket stays attached to their account | Expected. It comes back at the next successful login |
 
 ## Server logs
 

@@ -89,6 +89,10 @@ Consequences:
   log them in on SFCC. `Account-Login` applies it in Full CIAM too, to a login through the SFCC form. On SiteGenesis,
   the browser logs in on Purse Identity after `AjaxLogin` and `AjaxSignUp`: a refused login keeps the customer logged
   in on SFCC.
+  The logout changes the SFCC session: a new attempt from the same page, without reloading it, shows the *CSRF Token
+  Mismatch* page of SFRA, as any form sent after a change of session; reloading the page shows the Purse Identity
+  widget. At checkout, the basket stays attached to the customer account: the page no longer shows it, and it comes
+  back at the next successful login.
 - When Purse Identity cannot be reached for that login (HTTP 5xx or 429, timeout, missing service), or answers
   `invalid_client` or `unauthorized_client` (a wrong Identity client in the site preferences), the profile stays
   linked and the customer stays logged in on SFCC: the Purse Identity session opens at their next login.
