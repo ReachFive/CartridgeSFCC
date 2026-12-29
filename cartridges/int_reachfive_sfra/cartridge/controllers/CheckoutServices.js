@@ -92,7 +92,10 @@ server.append('LoginCustomer', function (req, res, next) {
                         error: true,
                         fieldErrors: [],
                         serverErrors: [],
-                        customerErrorMessage: require('dw/web/Resource').msg('reachfive.login.refused', 'reachfive', null)
+                        customerErrorMessage: require('dw/web/Resource').msg('reachfive.login.refused', 'reachfive', null),
+                        // The checkout follows the redirectUrl of the base route (shipping stage) before it reads the
+                        // error: without this, it would leave the customer stage and show no error.
+                        redirectUrl: null
                     });
                 } else if (authResult.ok) {
                     var reachfiveSession = new ReachfiveSessionModel();

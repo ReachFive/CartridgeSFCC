@@ -472,8 +472,24 @@ describe('SFRA controllers creating the Purse Identity profile', function () {
             expect(run.s.calls.logouts).to.equal(1);
             expect(run.s.calls.conversionCookie).to.equal(1);
             expect(run.res.jsonData).to.deep.equal({
-                error: true, fieldErrors: [], serverErrors: [], customerErrorMessage: 'msg:reachfive.login.refused'
+                error: true,
+                fieldErrors: [],
+                serverErrors: [],
+                customerErrorMessage: 'msg:reachfive.login.refused',
+                redirectUrl: null
             });
+        });
+
+        it('should clear the redirectUrl of the base route, which the checkout follows before it reads the error', function () {
+            var run = checkoutLogin({ ok: true, object: { id: 'purse-profile', tkn: null, loginRefused: true }, errorMessage: '' });
+            // The base route writes its JSON first, and res.json adds to it, as SFRA does
+            var json = Object.assign({
+                customer: {}, error: false, order: {}, redirectUrl: 'https://storefront/Checkout-Begin?stage=shipping'
+            }, run.res.jsonData);
+
+            expect(json.redirectUrl).to.equal(null);
+            expect(json.error).to.equal(true);
+            expect(json.customerErrorMessage).to.equal('msg:reachfive.login.refused');
         });
 
         it('should log a customer already migrated out of SFCC and answer an error when Purse Identity refuses the login', function () {
