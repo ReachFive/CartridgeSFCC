@@ -330,4 +330,34 @@ describe('reachFiveInterface.isLoginRefused', function () {
         expect(isLoginRefused({ ok: true, object: { tkn: 'one-time-token' } })).to.equal(false);
         expect(isLoginRefused(null)).to.equal(false);
     });
+
+    // The controllers call it with the result of passwordLogin, for a customer already migrated
+    [
+        { code: 400, error: 'invalid_request', refused: true },
+        { code: 401, error: 'invalid_grant', refused: true },
+        { code: 403, error: 'login_forbidden', refused: true },
+        { code: 401, error: 'invalid_client', refused: false },
+        { code: 403, error: 'unauthorized_client', refused: false },
+        { code: 429, error: 'too_many_requests', refused: false },
+        { code: 500, error: 'server_error', refused: false },
+        { code: 503, error: 'temporarily_unavailable', refused: false },
+        { code: 0, error: null, refused: false }
+    ].forEach(function (answer) {
+        it((answer.refused ? 'should' : 'should not') + ' flag as refused a login answered ' + answer.code + ' ' + answer.error, function () {
+            var loaded = loadInterface(failing('reachfive.passwordlogin.post', {
+                ok: false,
+                error: answer.code,
+                errorMessage: answer.error ? JSON.stringify({ error: answer.error }) : 'timeout'
+            }));
+            var loginResult = loaded.reachFiveInterface.passwordLogin({ email: 'jane@example.com', password: 'Secret-123' });
+
+            expect(isLoginRefused(loginResult)).to.equal(answer.refused);
+        });
+    });
+
+    it('should flag as refused a 4xx login whose answer is not JSON', function () {
+        expect(isLoginRefused({
+            ok: false, object: null, errorMessage: 'Forbidden', errorCode: 403
+        })).to.equal(true);
+    });
 });

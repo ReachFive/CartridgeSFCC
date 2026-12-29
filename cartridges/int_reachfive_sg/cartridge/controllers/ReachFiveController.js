@@ -610,8 +610,7 @@ function ajaxLogin() {
             var customerReachFiveProfile = reachFiveApiHelper.getCustomerReachFiveExtProfile(customer);
 
             if (!customerReachFiveProfile) {
-                // Create the R5 profile with the same login and password. The browser logs in on Purse Identity
-                // itself afterwards (reachfiveglobal.js), so no login follows here.
+                // The browser logs in on Purse Identity itself afterwards (reachfiveglobal.js), so no login follows here.
                 var signUpResult = reachFiveService.createProfile(username, password, profile);
 
                 if (signUpResult.ok) {
@@ -716,8 +715,7 @@ dw.order.Order.ORDER_STATUS_REPLACED
     }
 
     if (profileValidation) {
-        // Create the R5 profile with the same login and password. The browser logs in on Purse Identity itself
-        // afterwards (reachfiveglobal.js), so no login follows here.
+        // The browser logs in on Purse Identity itself afterwards (reachfiveglobal.js), so no login follows here.
         var signUpResult = reachFiveService.createProfile(email, password, profileValidation.profile);
         var customerReachFiveProfile = null;
         var reachFiveProviderId = reachFiveHelper.getReachFiveProviderId();

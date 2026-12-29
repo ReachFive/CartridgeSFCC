@@ -30,8 +30,7 @@ server.append('CreateAccount', function (req, res, next) {
                 var email = data.reachFiveCache.email;
                 var password = data.reachFiveCache.password;
 
-                // Create the ReachFive profile with the same login and password. No Purse Identity session is
-                // opened here, so no login follows.
+                // No Purse Identity session is opened after an order, so no login follows the creation.
                 var signUpResult = reachFiveService.createProfile(email, password, authenticatedCustomer.profile);
                 var reachFiveProviderId = reachFiveHelper.getReachFiveProviderId();
 

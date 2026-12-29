@@ -282,6 +282,52 @@ describe('SFRA controllers creating the Purse Identity profile', function () {
         });
     });
 
+    describe('Account-Login in Full CIAM (Transition mode off)', function () {
+        /**
+         * Runs Account-Login for a customer authenticated by SFCC, with the Transition mode off.
+         * @param {Object} signUpResult Result of `signUp`
+         * @param {Object} [existingReachFiveProfile] External profile the customer already has
+         * @param {Object} [loginResult] Result of `loginWithPassword`, for a customer already migrated
+         * @returns {Object} Stubs, with the calls, and the response
+         */
+        function fullCiamLogin(signUpResult, existingReachFiveProfile, loginResult) {
+            var s = stubs(signUpResult, loginResult);
+            s.settings.isReachFiveTransitionActive = false;
+            s.reachFiveHelper.isReachFiveTransitionActive = function () { return false; };
+            var customer = fakeCustomer();
+            customer.existingReachFiveProfile = existingReachFiveProfile;
+            var res = runRoute(loadAccount(s).Login, {
+                form: { loginEmail: 'jane@example.com', loginPassword: 'Secret-123' }
+            }, { authenticatedCustomer: customer });
+            return { s: s, res: res };
+        }
+
+        it('should log the customer out of SFCC when Purse Identity refuses the login after the creation', function () {
+            var run = fullCiamLogin({ ok: true, object: { id: 'purse-profile', tkn: null, loginRefused: true }, errorMessage: '' });
+
+            expect(run.s.calls.logouts).to.equal(1);
+            expect(run.res.jsonData).to.deep.equal({ success: false, error: ['msg:reachfive.login.refused'] });
+        });
+
+        it('should log a customer already migrated out of SFCC when Purse Identity refuses the login', function () {
+            var run = fullCiamLogin(null, { externalID: 'purse-profile' }, {
+                ok: false, object: null, errorMessage: 'login_forbidden', errorCode: 403
+            });
+
+            expect(run.s.calls.logouts).to.equal(1);
+            expect(run.res.jsonData).to.deep.equal({ success: false, error: ['msg:reachfive.login.refused'] });
+        });
+
+        it('should keep a customer already migrated logged in on SFCC when Purse Identity cannot be reached', function () {
+            var run = fullCiamLogin(null, { externalID: 'purse-profile' }, {
+                ok: false, object: null, errorMessage: 'unavailable', errorCode: 503
+            });
+
+            expect(run.s.calls.logouts).to.equal(0);
+            expect(run.res.jsonData).to.equal(undefined);
+        });
+    });
+
     describe('Account-SubmitRegistration', function () {
         /**
          * Runs Account-SubmitRegistration for a customer that SFCC has just registered.
