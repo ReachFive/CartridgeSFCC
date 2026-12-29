@@ -59,7 +59,8 @@ accounts. A service missing from Business Manager fails at runtime.
 | Service | Call | Client | Used for |
 |---|---|---|---|
 | `reachfive.rest.auth` | `POST /oauth/token` | both | tokens: code exchange, refresh, client credentials |
-| `reachfive.users.post` | `POST /api/v2/users` | Management | profile creation of an SFCC customer (see [Transition mode](purse-identity-console.md#transition-mode)) |
+| `reachfive.users.post` | `POST /api/v2/users` | Management | profile creation of an SFCC customer in Transition mode (see [Transition mode](purse-identity-console.md#transition-mode)) |
+| `reachfive.signup.post` | `POST /identity/v1/signup` | Identity | profile creation of an SFCC customer outside Transition mode |
 | `reachfive.passwordlogin.post` | `POST /identity/v1/password/login` | Identity | password check: login in Transition mode, account link form, one-time token after a profile creation |
 | `reachfive.userinfo.get` | `GET /identity/v1/userinfo` | Identity | profile of the logged-in customer |
 | `reachfive.update.profile.post` | `POST /identity/v1/update-profile` | Identity | profile update by the customer |
@@ -74,9 +75,9 @@ accounts. A service missing from Business Manager fails at runtime.
 | `reachfive.mergeusers.post` | `POST /api/v2/users/{user_id1}/merge/{user_id2}` | Management | account link form: merge the social profile into the customer's profile |
 
 The services are defined in [`Metadata/site_template/services.xml`](../Metadata/site_template/services.xml). Import
-them before activating a new code version. The profile creation now uses `reachfive.users.post`, and
-`reachfive.signup.post` is no longer used (it can be deleted). Without the new service, the customer is logged in on SFCC
-only, and the logs show the error. To import them:
+them before activating a new code version. In Transition mode, the profile creation uses `reachfive.users.post`
+(`reachfive.signup.post` stays used outside Transition mode). Without the new service, the customer is logged in on
+SFCC only, and the logs show the error. To import them:
 
 1. **Administration > Operations > Import & Export**: **Upload** the file first, in the upload section at the top. The
    import only lists uploaded files.

@@ -299,31 +299,24 @@ describe('SFRA controllers creating the Purse Identity profile', function () {
             var res = runRoute(loadAccount(s).Login, {
                 form: { loginEmail: 'jane@example.com', loginPassword: 'Secret-123' }
             }, { authenticatedCustomer: customer });
-            return { s: s, res: res };
+            return { s: s, res: res, customer: customer };
         }
 
-        it('should log the customer out of SFCC when Purse Identity refuses the login after the creation', function () {
-            var run = fullCiamLogin({ ok: true, object: { id: 'purse-profile', tkn: null, loginRefused: true }, errorMessage: '' });
+        it('should create and link the profile with signUp, as before', function () {
+            var run = fullCiamLogin({ ok: true, object: { id: 'purse-profile', tkn: 'signup-token' }, errorMessage: '' });
 
-            expect(run.s.calls.logouts).to.equal(1);
-            expect(run.res.jsonData).to.deep.equal({ success: false, error: ['msg:reachfive.login.refused'] });
+            expect(run.s.calls.signUp).to.have.length(1);
+            expect(run.customer.externalProfiles).to.deep.equal([{ providerId: 'reachfive', externalId: 'purse-profile' }]);
+            expect(run.s.calls.tokens).to.deep.equal(['signup-token']);
         });
 
-        it('should log a customer already migrated out of SFCC when Purse Identity refuses the login', function () {
+        it('should keep a customer already migrated logged in on SFCC when Purse Identity refuses the login, as before', function () {
             var run = fullCiamLogin(null, { externalID: 'purse-profile' }, {
                 ok: false, object: null, errorMessage: 'login_forbidden', errorCode: 403
             });
 
-            expect(run.s.calls.logouts).to.equal(1);
-            expect(run.res.jsonData).to.deep.equal({ success: false, error: ['msg:reachfive.login.refused'] });
-        });
-
-        it('should keep a customer already migrated logged in on SFCC when Purse Identity cannot be reached', function () {
-            var run = fullCiamLogin(null, { externalID: 'purse-profile' }, {
-                ok: false, object: null, errorMessage: 'unavailable', errorCode: 503
-            });
-
             expect(run.s.calls.logouts).to.equal(0);
+            expect(run.s.calls.errors[0]).to.contain('login_forbidden');
             expect(run.res.jsonData).to.equal(undefined);
         });
     });
@@ -597,6 +590,28 @@ describe('SFRA controllers creating the Purse Identity profile', function () {
             expect(run.s.calls.signUp).to.deep.equal([]);
             expect(run.customer.externalProfiles).to.deep.equal([{ providerId: 'reachfive', externalId: 'purse-profile' }]);
             expect(run.s.calls.conversionCookie).to.equal(1);
+        });
+
+        it('should create the profile with signUp, as before, outside Transition mode', function () {
+            var s = stubs({ ok: true, object: { id: 'purse-profile', tkn: 'signup-token' }, errorMessage: '' });
+            s.reachFiveHelper.isReachFiveTransitionActive = function () { return false; };
+            var customer = fakeCustomer();
+            var server = fakeServer();
+            proxyquire(CONTROLLERS + 'Order', {
+                server: server,
+                'dw/system/Site': { current: { getCustomPreferenceValue: function () { return true; } } },
+                'dw/system/Transaction': s.transaction,
+                '*/cartridge/scripts/helpers/reachFiveHelper': s.reachFiveHelper,
+                '*/cartridge/scripts/interfaces/reachFiveInterface': s.reachFiveInterface,
+                'dw/system/Logger': s.logger
+            });
+            runRoute(server.routes.CreateAccount, {}, {
+                passwordForm: { valid: true }, email: 'jane@example.com', password: 'Secret-123', newCustomer: customer
+            });
+
+            expect(s.calls.signUp).to.have.length(1);
+            expect(s.calls.createProfile).to.deep.equal([]);
+            expect(customer.externalProfiles).to.deep.equal([{ providerId: 'reachfive', externalId: 'purse-profile' }]);
         });
 
         it('should log the error, link nothing, and remove the password from the view data, when the profile is not created', function () {

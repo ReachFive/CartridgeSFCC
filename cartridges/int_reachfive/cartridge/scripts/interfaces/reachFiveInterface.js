@@ -415,20 +415,71 @@ function isLoginRefused(loginResult) {
 
 /**
  * @function
- * @description Creates the Purse Identity profile of a customer that SFCC has just authenticated or registered (see
- * `createProfile`), then logs them in to get the one-time token that opens the Purse Identity session.
+ * @description Creates the Purse Identity profile of a customer with the signup (`POST /identity/v1/signup`), which
+ * returns the one-time token too. Used outside Transition mode only, where the signup stays open.
+ * @param {string} login - customer login name
+ * @param {string} password - customer password
+ * @param {Object} profile - Customer profile
+ * @return {Object} Result Obj which contains response result or errorMessage if error
+ * */
+function signUpWithIdentityApi(login, password, profile) {
+    var requestParams = {
+        client_id: reachfiveSettings.reach5ApiKey,
+        scope: 'openid profile email phone',
+        data: {
+            given_name: profile.firstName,
+            family_name: profile.lastName,
+            email: login,
+            password: password,
+            consents: {
+                newsletter: {
+                    granted: false,
+                    consent_type: 'opt-in'
+                }
+            }
+        }
+    };
+
+    if (profile && profile.phoneHome) {
+        requestParams.data.phone_number = profile.phoneHome;
+    }
+
+    var service = configureService('reachfive.signup.post');
+    service.setRequestMethod('POST');
+
+    var serviceResult = service.call(requestParams);
+
+    return {
+        ok: serviceResult.ok,
+        object: serviceResult.object,
+        errorMessage: (!serviceResult.ok) ? serviceResult.errorMessage : ''
+    };
+}
+
+/**
+ * @function
+ * @description Creates the Purse Identity profile of a customer that SFCC has just authenticated or registered, and
+ * gets the one-time token that opens the Purse Identity session.
  *
- * Purse Identity treats this login as a plain login, not as a login after signup. When it fails, the profile is still
- * created and returned, without `tkn`, so that it is linked to the customer. `loginRefused` then tells the caller
- * whether Purse Identity refused the login with a rule of the account (see `isLoginRefused`), or could not be reached.
+ * In Transition mode, the profile is created with the Management API (see `createProfile`), then the customer is
+ * logged in: the signup can then be closed on the account. Purse Identity treats this login as a plain login, not as a
+ * login after signup. When it fails, the profile is still created and returned, without `tkn`, so that it is linked to
+ * the customer. `loginRefused` then tells the caller whether Purse Identity refused the login with a rule of the
+ * account (see `isLoginRefused`), or could not be reached.
+ *
+ * Outside Transition mode (Full CIAM), the signup stays open and is used as before.
  * @param {string} login - customer login name
  * @param {string} password - customer password
  * @param {Object} profile - Customer profile
  * @return {Object} Result Obj: `object.id` holds the profile ID, `object.tkn` the one-time token, or null when the
- * login failed, `object.loginRefused` whether Purse Identity refused that login, `errorMessage` the error when the
- * profile was not created
+ * login failed, `object.loginRefused` whether Purse Identity refused that login (Transition mode), `errorMessage` the
+ * error when the profile was not created
  * */
 function signUp(login, password, profile) {
+    if (!reachfiveSettings.isReachFiveTransitionActive) {
+        return signUpWithIdentityApi(login, password, profile);
+    }
+
     var createResult = createProfile(login, password, profile);
     if (!createResult.ok) {
         return createResult;

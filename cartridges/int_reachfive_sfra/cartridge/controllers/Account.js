@@ -61,9 +61,10 @@ server.append('Login', function (req, res, next) {
                 }
             }
 
-            var loginRefused = alreadyMigrated
+            // Transition mode only: in Full CIAM, the login form keeps its former behavior
+            var loginRefused = reachfiveSettings.isReachFiveTransitionActive && (alreadyMigrated
                 ? require('*/cartridge/scripts/interfaces/reachFiveInterface').isLoginRefused(authResult)
-                : authResult.ok && authResult.object.loginRefused;
+                : authResult.ok && authResult.object.loginRefused);
 
             if (loginRefused) {
                 // Purse Identity refused the login, of a customer already migrated or just after the creation of the

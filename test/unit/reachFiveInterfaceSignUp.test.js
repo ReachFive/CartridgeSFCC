@@ -9,6 +9,7 @@ var expect = chai.expect;
 var SERVICE_URLS = {
     'reachfive.rest.auth': 'https://{reach5Domain}/oauth/token',
     'reachfive.users.post': 'https://{reach5Domain}/api/v2/users',
+    'reachfive.signup.post': 'https://{reach5Domain}/identity/v1/signup',
     'reachfive.passwordlogin.post': 'https://{reach5Domain}/identity/v1/password/login'
 };
 
@@ -16,9 +17,10 @@ var SERVICE_URLS = {
  * Loads reachFiveInterface with each service answering the result given for it, and records the requests.
  * @param {Object} serviceResults Result of each service call, by service name
  * @param {Array} [missingServices] Services missing from Business Manager: creating them throws
+ * @param {boolean} [fullCiam] True to load it outside Transition mode
  * @returns {Object} The interface, the recorded requests and the errors logged
  */
-function loadInterface(serviceResults, missingServices) {
+function loadInterface(serviceResults, missingServices, fullCiam) {
     var requests = [];
     var errors = [];
     var reachFiveInterface = proxyquire('../../cartridges/int_reachfive/cartridge/scripts/interfaces/reachFiveInterface', {
@@ -61,6 +63,7 @@ function loadInterface(serviceResults, missingServices) {
             getReachFiveManagementScope: function () { return 'read:users manage:users'; }
         },
         '*/cartridge/models/reachfiveSettings': {
+            isReachFiveTransitionActive: !fullCiam,
             reach5Domain: 'identity.example.com',
             reach5ApiKey: 'identity-key',
             reach5ClientSecret: 'identity-secret'
@@ -149,7 +152,7 @@ describe('reachFiveInterface.signUp', function () {
         expect(loaded.requests[1].body).to.not.have.property('phone_number');
     });
 
-    it('should never call the signup endpoint of the Identity API', function () {
+    it('should never call the signup endpoint of the Identity API in Transition mode', function () {
         var loaded = loadInterface(SUCCESS);
 
         loaded.reachFiveInterface.signUp('jane@example.com', 'Secret-123', PROFILE);
@@ -275,6 +278,40 @@ describe('reachFiveInterface.signUp', function () {
 
         expect(result).to.deep.equal({ ok: true, object: { id: 'purse-profile', tkn: null, loginRefused: false }, errorMessage: '' });
         expect(loaded.errors[0].slice(1)).to.deep.equal(['purse-profile', 'Service reachfive.passwordlogin.post not found']);
+    });
+});
+
+describe('reachFiveInterface.signUp outside Transition mode (Full CIAM)', function () {
+    var SIGNUP_ANSWER = { ok: true, object: { id: 'purse-profile', tkn: 'signup-token' } };
+
+    it('should create the profile with the signup, as before, and return its answer', function () {
+        var loaded = loadInterface({ 'reachfive.signup.post': SIGNUP_ANSWER }, [], true);
+
+        var result = loaded.reachFiveInterface.signUp('jane@example.com', 'Secret-123', PROFILE);
+
+        expect(result).to.deep.equal({ ok: true, object: { id: 'purse-profile', tkn: 'signup-token' }, errorMessage: '' });
+        expect(loaded.requests.map(function (request) { return request.service; })).to.deep.equal(['reachfive.signup.post']);
+        expect(loaded.requests[0].url).to.equal('https://identity.example.com/identity/v1/signup');
+        expect(loaded.requests[0].body).to.deep.equal({
+            client_id: 'identity-key',
+            scope: 'openid profile email phone',
+            data: {
+                given_name: 'Jane',
+                family_name: 'Doe',
+                email: 'jane@example.com',
+                password: 'Secret-123',
+                consents: { newsletter: { granted: false, consent_type: 'opt-in' } },
+                phone_number: '+33612345678'
+            }
+        });
+    });
+
+    it('should return the error of the signup', function () {
+        var loaded = loadInterface({ 'reachfive.signup.post': { ok: false, errorMessage: 'email_already_exists' } }, [], true);
+
+        var result = loaded.reachFiveInterface.signUp('jane@example.com', 'Secret-123', PROFILE);
+
+        expect(result).to.deep.equal({ ok: false, object: undefined, errorMessage: 'email_already_exists' });
     });
 });
 

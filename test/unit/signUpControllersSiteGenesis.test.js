@@ -25,9 +25,10 @@ function field(value) {
  * Loads the SiteGenesis ReachFive controller, with `signUp` answering `signUpResult`.
  * @param {Object} signUpResult Result of `signUp`
  * @param {Object} customer Customer that SFCC authenticates or creates
+ * @param {boolean} [fullCiam] True to load it outside Transition mode
  * @returns {Object} The controller, the calls and the rendered JSON
  */
-function loadController(signUpResult, customer) {
+function loadController(signUpResult, customer, fullCiam) {
     var calls = {
         signUp: [], createProfile: [], errors: [], rendered: null
     };
@@ -56,7 +57,8 @@ function loadController(signUpResult, customer) {
     var stubs = {
         '*/cartridge/scripts/helpers/reachFiveHelper': {
             getReachFivePreferences: function () { return controllers; },
-            getReachFiveProviderId: function () { return 'reachfive'; }
+            getReachFiveProviderId: function () { return 'reachfive'; },
+            isReachFiveTransitionActive: function () { return !fullCiam; }
         },
         '*/cartridge/scripts/helpers/reachfiveApiHelper': {
             getCustomerReachFiveExtProfile: function () { return null; }
@@ -175,6 +177,26 @@ describe('SiteGenesis ReachFiveController creating the Purse Identity profile', 
             expect(customer.externalProfiles).to.deep.equal([]);
             expect(loaded.calls.rendered.error).to.equal(true);
             expect(loaded.calls.errors).to.have.length(1);
+        });
+    });
+
+    describe('outside Transition mode (Full CIAM)', function () {
+        it('should create the profile with signUp, as before, in AjaxLogin', function () {
+            var loaded = loadController({ ok: true, object: { id: 'purse-profile' }, errorMessage: '' }, customer, true);
+
+            loaded.controller.AjaxLogin();
+
+            expect(loaded.calls.signUp).to.deep.equal(['signUp']);
+            expect(loaded.calls.createProfile).to.deep.equal([]);
+        });
+
+        it('should create the profile with signUp, as before, in AjaxSignUp', function () {
+            var loaded = loadController({ ok: true, object: { id: 'purse-profile' }, errorMessage: '' }, customer, true);
+
+            loaded.controller.AjaxSignUp();
+
+            expect(loaded.calls.signUp).to.deep.equal(['signUp']);
+            expect(loaded.calls.createProfile).to.deep.equal([]);
         });
     });
 });

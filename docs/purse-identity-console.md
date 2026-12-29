@@ -44,14 +44,15 @@ With **ReachFive Transition mode** on `Yes` ([Site preferences](business-manager
 primary system: the cartridge creates the Purse Identity profile of an SFCC customer when SFCC authenticates or
 registers them. It creates the profile with the Management API (`POST /api/v2/users`, with the password), then logs
 the customer in (`POST /identity/v1/password/login`) to open the Purse Identity session. It never calls
-`POST /identity/v1/signup`.
+`POST /identity/v1/signup` in Transition mode. Outside Transition mode (Full CIAM), the profile of an SFCC customer is
+still created with the signup, which stays open.
 
 | Route | Creation | Login that follows |
 |---|---|---|
-| `Account-Login` (SFRA), when **ReachFive Login utilities** is `Yes`, in any mode | first login of a customer not linked yet | yes, by the server |
+| `Account-Login` (SFRA), when **ReachFive Login utilities** is `Yes` | first login of a customer not linked yet | yes, by the server |
 | `Account-SubmitRegistration` (SFRA), in Transition mode | registration form | yes, by the server |
 | `CheckoutServices-LoginCustomer` (SFRA), in Transition mode | login at checkout | yes, by the server |
-| `Order-CreateAccount` (SFRA), in any mode | account creation after an order | no |
+| `Order-CreateAccount` (SFRA) | account creation after an order | no |
 | `ReachFiveController-AjaxLogin` and `-AjaxSignUp` (SiteGenesis) | login and registration forms | yes, by the browser |
 
 The account must then forbid the email and password signup, or anyone could create a profile with the email of an SFCC
@@ -86,7 +87,7 @@ Consequences:
   through the Purse Identity widget, which shows the reason. This applies to `Account-Login`,
   `Account-SubmitRegistration` and `CheckoutServices-LoginCustomer` (SFRA). `Account-Login` and
   `CheckoutServices-LoginCustomer` apply it to the customers already migrated too: otherwise, a second attempt would
-  log them in on SFCC. `Account-Login` applies it in Full CIAM too, to a login through the SFCC form. On SiteGenesis,
+  log them in on SFCC. The rule applies in Transition mode only. On SiteGenesis,
   the browser logs in on Purse Identity after `AjaxLogin` and `AjaxSignUp`: a refused login keeps the customer logged
   in on SFCC.
   The logout changes the SFCC session: a new attempt from the same page, without reloading it, shows the *CSRF Token

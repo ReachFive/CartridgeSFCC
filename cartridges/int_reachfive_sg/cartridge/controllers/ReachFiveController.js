@@ -610,8 +610,11 @@ function ajaxLogin() {
             var customerReachFiveProfile = reachFiveApiHelper.getCustomerReachFiveExtProfile(customer);
 
             if (!customerReachFiveProfile) {
-                // The browser logs in on Purse Identity itself afterwards (reachfiveglobal.js), so no login follows here.
-                var signUpResult = reachFiveService.createProfile(username, password, profile);
+                // In Transition mode, the browser logs in on Purse Identity itself afterwards (reachfiveglobal.js), so no login
+                // follows the creation here. Outside Transition mode, the signup is used as before.
+                var signUpResult = reachFiveHelper.isReachFiveTransitionActive()
+                    ? reachFiveService.createProfile(username, password, profile)
+                    : reachFiveService.signUp(username, password, profile);
 
                 if (signUpResult.ok) {
                     Transaction.wrap(function () {
@@ -715,8 +718,11 @@ dw.order.Order.ORDER_STATUS_REPLACED
     }
 
     if (profileValidation) {
-        // The browser logs in on Purse Identity itself afterwards (reachfiveglobal.js), so no login follows here.
-        var signUpResult = reachFiveService.createProfile(email, password, profileValidation.profile);
+        // In Transition mode, the browser logs in on Purse Identity itself afterwards (reachfiveglobal.js), so no login
+        // follows the creation here. Outside Transition mode, the signup is used as before.
+        var signUpResult = reachFiveHelper.isReachFiveTransitionActive()
+            ? reachFiveService.createProfile(email, password, profileValidation.profile)
+            : reachFiveService.signUp(email, password, profileValidation.profile);
         var customerReachFiveProfile = null;
         var reachFiveProviderId = reachFiveHelper.getReachFiveProviderId();
 

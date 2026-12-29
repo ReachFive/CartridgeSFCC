@@ -42,9 +42,11 @@ describe('Transition mode metadata', function () {
         expect(credential).to.contain('<url>https://{reach5Domain}/api/v2/users</url>');
     });
 
-    it('should not declare the signup service any more', function () {
-        expect(services).to.not.contain('reachfive.signup.post');
-        expect(services).to.not.contain('/identity/v1/signup');
+    it('should keep the signup service, used outside Transition mode', function () {
+        var credential = element(services, 'service-credential', 'reachfive.signup.post.credentials');
+
+        expect(element(services, 'service', 'reachfive.signup.post')).to.not.equal(null);
+        expect(credential).to.contain('<url>https://{reach5Domain}/identity/v1/signup</url>');
     });
 
     it('should hold the error message shown when Purse Identity refuses the login (SFRA)', function () {
