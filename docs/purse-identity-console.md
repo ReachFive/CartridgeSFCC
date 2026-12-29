@@ -25,8 +25,8 @@ preferences scope for "offline_access"`.
 ## Management client
 
 The storefront server calls the Management API with this client: `reach5ManagementApiKey`,
-`reach5ManagementClientSecret` and `reach5ManagementScope`. It creates the profile of an SFCC customer on Purse
-Identity (see [Transition mode](#transition-mode)), and runs the account link form, profile updates, verification
+`reach5ManagementClientSecret` and `reach5ManagementScope`. In Transition mode, it creates the profile of an SFCC
+customer on Purse Identity (see [Transition mode](#transition-mode)). It also runs the account link form, profile updates, verification
 emails, user deletion and the synchronization jobs. Login does not use it.
 
 | Setting | Value |
@@ -87,13 +87,12 @@ Consequences:
   through the Purse Identity widget, which shows the reason. This applies to `Account-Login`,
   `Account-SubmitRegistration` and `CheckoutServices-LoginCustomer` (SFRA). `Account-Login` and
   `CheckoutServices-LoginCustomer` apply it to the customers already migrated too: otherwise, a second attempt would
-  log them in on SFCC. The rule applies in Transition mode only. On SiteGenesis,
-  the browser logs in on Purse Identity after `AjaxLogin` and `AjaxSignUp`: a refused login keeps the customer logged
-  in on SFCC.
-  The logout changes the SFCC session: a new attempt from the same page, without reloading it, shows the *CSRF Token
-  Mismatch* page of SFRA, as any form sent after a change of session; reloading the page shows the Purse Identity
-  widget. At checkout, the basket stays attached to the customer account: the page no longer shows it, and it comes
-  back at the next successful login.
+  log them in on SFCC. On SiteGenesis, the browser logs in on Purse Identity after `AjaxLogin` and `AjaxSignUp`: a
+  refused login keeps the customer logged in on SFCC.
+- After that logout, a new attempt from the same page, without reloading it, shows the *CSRF Token Mismatch* page of
+  SFRA, as any form sent after a change of session; reloading the page shows the Purse Identity widget. At checkout,
+  the basket stays attached to the customer account: the page no longer shows it, and it comes back at the next
+  successful login.
 - When Purse Identity cannot be reached for that login (HTTP 5xx or 429, timeout, missing service), or answers
   `invalid_client` or `unauthorized_client` (a wrong Identity client in the site preferences), the profile stays
   linked and the customer stays logged in on SFCC: the Purse Identity session opens at their next login.
