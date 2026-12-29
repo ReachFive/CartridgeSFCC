@@ -36,6 +36,7 @@ server.append('Login', function (req, res, next) {
 
             // Check does the customer profile already contain reachfive account
             var customerReachFiveProfile = reachFiveApiHelper.getCustomerReachFiveExtProfile(authenticatedCustomer);
+            var alreadyMigrated = !!customerReachFiveProfile;
 
             if (customerReachFiveProfile) {
                 errorMessagePrefix = '[Account-Login] ReachFive profile['
@@ -60,7 +61,25 @@ server.append('Login', function (req, res, next) {
                 }
             }
 
-            if (authResult.ok) {
+            // Transition mode only: in Full CIAM, the login form keeps its former behavior
+            var loginRefused = reachfiveSettings.isReachFiveTransitionActive && (alreadyMigrated
+                ? require('*/cartridge/scripts/interfaces/reachFiveInterface').isLoginRefused(authResult)
+                : authResult.ok && authResult.object.loginRefused);
+
+            if (loginRefused) {
+                // Purse Identity refused the login, of a customer already migrated or just after the creation of the
+                // profile: the profile stays linked, but the customer is logged out of SFCC too. The conversion
+                // cookie shows the Purse Identity widget at the next login, which then displays the reason.
+                if (!authResult.ok) {
+                    LOGGER.error(errorMessagePrefix + authResult.errorMessage);
+                }
+                CustomerMgr.logoutCustomer(false);
+                reachFiveHelper.setReachFiveConversionCookie();
+                res.json({
+                    success: false,
+                    error: [require('dw/web/Resource').msg('reachfive.login.refused', 'reachfive', null)]
+                });
+            } else if (authResult.ok) {
                 var reachfiveSession = new ReachfiveSessionModel();
 
                 reachfiveSession.one_time_token = authResult.object.tkn;
@@ -117,24 +136,22 @@ server.append('Show', function (req, res, next) {
     var viewData = res.getViewData();
 
     if (reachfiveSettings.isReachFiveEnabled) {
-        var ReachfiveSessionModel = require('*/cartridge/models/reachfiveSession');
         var ReachfiveProfileModel = require('*/cartridge/models/profile/customerOrigin');
 
         var reachfiveSession = new ReachfiveSessionModel();
         var reachfiveProfile = new ReachfiveProfileModel(req.currentCustomer.raw);
 
-        if (reachfiveSession.profile) //If ReachFive profile exist
-        {
-          //If Social Login only or email null or mode CIAM without password already setted
-            if ( !reachfiveSettings.isReachFiveLoginAllowed || reachfiveProfile.profile.email == "" || (reachfiveSettings.isReachFiveLoginAllowed && !reachfiveSettings.isReachFiveTransitionActive && !reachfiveSession.has_password) ) {
-              passwordResetCTA = false;
-          }
+        if (reachfiveSession.profile) { // If ReachFive profile exist
+            // If Social Login only or email null or mode CIAM without password already setted
+            if (!reachfiveSettings.isReachFiveLoginAllowed || reachfiveProfile.profile.email === '' || (reachfiveSettings.isReachFiveLoginAllowed && !reachfiveSettings.isReachFiveTransitionActive && !reachfiveSession.has_password)) {
+                passwordResetCTA = false;
+            }
 
-          //If the profile doesn't has a ReachFive password
-          //AND has a technical password OR doesn't has a SFCC password
-          if ( !reachfiveSession.has_password && (reachfiveProfile.hasTechnicalPassword || !reachfiveProfile.salesforcePasswordSet) ) {
-              passwordUpdateCTA = false;
-          }
+            // If the profile doesn't has a ReachFive password
+            // AND has a technical password OR doesn't has a SFCC password
+            if (!reachfiveSession.has_password && (reachfiveProfile.hasTechnicalPassword || !reachfiveProfile.salesforcePasswordSet)) {
+                passwordUpdateCTA = false;
+            }
         } else {
             socialNetworksCTA = false;
 
@@ -149,14 +166,12 @@ server.append('Show', function (req, res, next) {
         passwordResetCTA = !viewData.account.isExternallyAuthenticated;
     }
 
-    //If Social Unlink / Link displayed
-    if( socialNetworksCTA )
-    {
-      var tknStatus = reachFiveHelper.verifySessionAccessTkn(); //Check and refresh the access token if needed
-      if( !tknStatus.success )
-      {
-        socialNetworksCTA = false;
-      }
+    // If Social Unlink / Link displayed
+    if (socialNetworksCTA) {
+        var tknStatus = reachFiveHelper.verifySessionAccessTkn(); // Check and refresh the access token if needed
+        if (!tknStatus.success) {
+            socialNetworksCTA = false;
+        }
     }
 
     res.setViewData({
@@ -173,17 +188,17 @@ server.append('Show', function (req, res, next) {
 
 server.append('EditPassword', function (req, res, next) {
     if (reachfiveSettings.isReachFiveEnabled) {
-        //var ReachfiveProfileModel = require('*/cartridge/models/profile/customerOrigin');
+        // var ReachfiveProfileModel = require('*/cartridge/models/profile/customerOrigin');
         var context = {
             reachfive: {
                 formTemplate: 'ACCOUNT_WITH_PASSWORD'
             }
         };
 
-        //var reachfiveProfile = new ReachfiveProfileModel(req.currentCustomer.raw);
+        // var reachfiveProfile = new ReachfiveProfileModel(req.currentCustomer.raw);
 
-        //if (!reachfiveProfile.salesforcePasswordSet) {
-        if ( reachfiveSettings.isReachFiveLoginAllowed && !reachfiveSettings.isReachFiveTransitionActive ) {
+        // if (!reachfiveProfile.salesforcePasswordSet) {
+        if (reachfiveSettings.isReachFiveLoginAllowed && !reachfiveSettings.isReachFiveTransitionActive) {
             context.reachfive.formTemplate = 'ACCOUNT_SOCIAL';
         }
 
@@ -213,9 +228,7 @@ server.replace(
     server.middleware.https,
     csrfProtection.validateAjaxRequest,
     function (req, res, next) {
-        var CustomerMgr = require('dw/customer/CustomerMgr');
         var Resource = require('dw/web/Resource');
-        var URLUtils = require('dw/web/URLUtils');
 
         var formErrors = require('*/cartridge/scripts/formErrors');
 
@@ -226,8 +239,7 @@ server.replace(
             profileForm.valid = false;
             newPasswords.newpassword.valid = false;
             newPasswords.newpasswordconfirm.valid = false;
-            newPasswords.newpasswordconfirm.error =
-                Resource.msg('error.message.mismatch.newpassword', 'forms', null);
+            newPasswords.newpasswordconfirm.error = Resource.msg('error.message.mismatch.newpassword', 'forms', null);
         }
 
         var result = {
@@ -283,12 +295,10 @@ server.replace(
                     if (status.error) {
                         if (!CustomerMgr.isAcceptablePassword(newPasswords.newpassword.value)) {
                             formInfo.profileForm.login.newpasswords.newpassword.valid = false;
-                            formInfo.profileForm.login.newpasswords.newpassword.error =
-                                Resource.msg('error.message.password.constraints.not.matched', 'forms', null);
+                            formInfo.profileForm.login.newpasswords.newpassword.error = Resource.msg('error.message.password.constraints.not.matched', 'forms', null);
                         } else {
                             formInfo.profileForm.login.currentpassword.valid = false;
-                            formInfo.profileForm.login.currentpassword.error =
-                                Resource.msg('error.message.currentpasswordnomatch', 'forms', null);
+                            formInfo.profileForm.login.currentpassword.error = Resource.msg('error.message.currentpasswordnomatch', 'forms', null);
                         }
                     } else if (!response.ok) {
                         formInfo.profileForm.login.newpasswords.newpassword.valid = false;
@@ -296,8 +306,7 @@ server.replace(
                         if (response.errorObj && response.errorObj.error_description) {
                             formInfo.profileForm.login.newpasswords.newpassword.error = response.errorObj.error_description;
                         } else {
-                            formInfo.profileForm.login.newpasswords.newpassword.error =
-                            Resource.msg('reachfive.server.error', 'forms', null);
+                            formInfo.profileForm.login.newpasswords.newpassword.error = Resource.msg('reachfive.server.error', 'forms', null);
                         }
                     }
 
@@ -333,8 +342,10 @@ server.append('SubmitRegistration', function (req, res, next) {
 
             res.setViewData({ reachFiveCache: reachFiveCache });
 
-            this.on('route:Complete', function (req, res) {  // eslint-disable-line no-shadow
-                var ReachfiveSessionModel = require('*/cartridge/models/reachfiveSession');
+            // route:BeforeComplete, not route:Complete: SFRA renders the JSON response in the first route:Complete
+            // handler, so a refused login could not change it there. This handler runs after the one of the base
+            // route, which has created and logged in the customer.
+            this.on('route:BeforeComplete', function (req, res) { // eslint-disable-line no-shadow
                 var data = res.getViewData();
                 var authenticatedCustomer = data.authenticatedCustomer;
 
@@ -355,10 +366,20 @@ server.append('SubmitRegistration', function (req, res, next) {
                             authenticatedCustomer.createExternalProfile(reachFiveProviderId, signUpResult.object.id);
                         });
 
-                        var reachfiveSession = new ReachfiveSessionModel();
-                        reachfiveSession.one_time_token = signUpResult.object.tkn;
-
                         reachFiveHelper.setReachFiveConversionCookie();
+
+                        if (signUpResult.object.loginRefused) {
+                            // Purse Identity refused the login that follows the creation of the profile: the profile
+                            // stays linked, but the customer is logged out of SFCC too (see Account-Login).
+                            CustomerMgr.logoutCustomer(false);
+                            res.json({
+                                success: false,
+                                error: [require('dw/web/Resource').msg('reachfive.login.refused', 'reachfive', null)]
+                            });
+                        } else {
+                            var reachfiveSession = new ReachfiveSessionModel();
+                            reachfiveSession.one_time_token = signUpResult.object.tkn;
+                        }
                     } else {
                         LOGGER.error('[Account-SubmitRegistration] ReachFive profile was not created because of: ' + signUpResult.errorMessage);
                         // TODO: Error during new customer registration need to be processed separately
@@ -392,7 +413,6 @@ server.append('SubmitRegistration', function (req, res, next) {
 server.append('SaveNewPassword', function (req, res, next) {
     if (reachfiveSettings.isReachFiveEnabled
         && reachfiveSettings.isReachFiveTransitionActive) {
-        var CustomerMgr = require('dw/customer/CustomerMgr');
         var viewData = res.getViewData();
 
         var reachFiveCache = {
@@ -404,24 +424,22 @@ server.append('SaveNewPassword', function (req, res, next) {
             var data = res.getViewData();
             var tokenCustomer = data.reachFiveCache.tokenCustomer;
 
-            if (data.passwordForm.valid && !empty(tokenCustomer))
-            {
+            if (data.passwordForm.valid && !empty(tokenCustomer)) {
                 reachFiveApiHelper.passwordUpdateManagementAPI(tokenCustomer.profile, data.newPassword);
 
-                //If the password is not set by the customer
-                if( customAttributes.getCustomAttribute(tokenCustomer.profile, 'reachfiveHasTechnicalPassword') )
-                {
-                  var profile = tokenCustomer.getProfile();
+                // If the password is not set by the customer
+                if (customAttributes.getCustomAttribute(tokenCustomer.profile, 'reachfiveHasTechnicalPassword')) {
+                    var profile = tokenCustomer.getProfile();
 
-                  Transaction.begin();
+                    Transaction.begin();
 
-                  try {
-                    customAttributes.setCustomAttribute(profile, 'reachfiveHasTechnicalPassword', false); //Update the flag value as the password is now a real one
-                    Transaction.commit();
-                  } catch (error) {
-                      LOGGER.error('Error during modify the reachfiveHasTechnicalPassword value to false : {0}', error);
-                      Transaction.rollback();
-                  }
+                    try {
+                        customAttributes.setCustomAttribute(profile, 'reachfiveHasTechnicalPassword', false); // Update the flag value as the password is now a real one
+                        Transaction.commit();
+                    } catch (error) {
+                        LOGGER.error('Error during modify the reachfiveHasTechnicalPassword value to false : {0}', error);
+                        Transaction.rollback();
+                    }
                 }
             }
 
@@ -454,7 +472,6 @@ server.replace(
     function (req, res, next) {
         var ContentMgr = require('dw/content/ContentMgr');
         var Resource = require('dw/web/Resource');
-        var URLUtils = require('dw/web/URLUtils');
 
         var content = ContentMgr.getContent('tracking_hint');
         var profileForm;
@@ -483,13 +500,12 @@ server.replace(
 
         if (reachfiveSettings.isReachFiveEnabled) {
             var ReachfiveProfile = require('*/cartridge/models/profile/customerOrigin');
-            var ReachfiveSessionModel = require('*/cartridge/models/reachfiveSession');
 
             var reachfiveProfile = new ReachfiveProfile(req.currentCustomer.raw);
             var reachfiveSession = new ReachfiveSessionModel();
 
-            //If the user didn't use ReachFive to login
-            if ( reachfiveSession.access_token == null ) {
+            // If the user didn't use ReachFive to login
+            if (reachfiveSession.access_token == null) {
                 context.formTemplate = 'ACCOUNT_SALESFORCE_PASSWORD';
 
                 profileForm.customer.firstname.value = reachfiveProfile.profile.given_name;
@@ -507,7 +523,7 @@ server.replace(
                 profileForm.customer.phoneNotStrict.value = reachfiveProfile.profile.phone_number;
                 profileForm.customer.email.value = reachfiveProfile.profile.email;
 
-                //If the profile has a ReachFive password AND don't have a technical password on SFCC
+                // If the profile has a ReachFive password AND don't have a technical password on SFCC
                 if (reachfiveSession.has_password && !reachfiveProfile.hasTechnicalPassword) {
                     if (String.prototype.indexOf.call(reachfiveSettings.reachFiveCheckCredentials, 'password') !== -1) {
                         context.showSocialPassword = true;
@@ -555,9 +571,7 @@ server.post(
     server.middleware.https,
     csrfProtection.validateAjaxRequest,
     function (req, res, next) {
-        var CustomerMgr = require('dw/customer/CustomerMgr');
         var Resource = require('dw/web/Resource');
-        var URLUtils = require('dw/web/URLUtils');
         var accountHelpers = require('*/cartridge/scripts/helpers/accountHelpers');
         var formErrors = require('*/cartridge/scripts/formErrors');
         var ReachfiveProfile = require('*/cartridge/models/profile/customerOrigin');
@@ -570,8 +584,7 @@ server.post(
             profileForm.valid = false;
             profileForm.customer.email.valid = false;
             profileForm.customer.emailconfirm.valid = false;
-            profileForm.customer.emailconfirm.error =
-                Resource.msg('error.message.mismatch.email', 'forms', null);
+            profileForm.customer.emailconfirm.error = Resource.msg('error.message.mismatch.email', 'forms', null);
         }
 
         var result = {
@@ -616,8 +629,7 @@ server.post(
                 });
                 if (status.error) {
                     formInfo.profileForm.login.password.valid = false;
-                    formInfo.profileForm.login.password.error =
-                        Resource.msg('error.message.currentpasswordnomatch', 'forms', null);
+                    formInfo.profileForm.login.password.error = Resource.msg('error.message.currentpasswordnomatch', 'forms', null);
                 } else {
                     Transaction.begin();
                     customerLogin = profile.credentials.setLogin(
@@ -691,8 +703,7 @@ server.post(
                             if (reachfiveUpdatePhone.errorObj && reachfiveUpdatePhone.errorObj.error_description) {
                                 formInfo.profileForm.customer.phone.error = reachfiveUpdatePhone.errorObj.error_description;
                             } else {
-                                formInfo.profileForm.customer.phone.error =
-                                Resource.msg('error.message.parse.phone', 'forms', null);
+                                formInfo.profileForm.customer.phone.error = Resource.msg('error.message.parse.phone', 'forms', null);
                             }
                         }
 
@@ -713,8 +724,7 @@ server.post(
                             && reachfiveUpdateLogin.errorObj.error_description) {
                             formInfo.profileForm.customer.email.error = reachfiveUpdateLogin.errorObj.error_description;
                         } else {
-                            formInfo.profileForm.customer.email.error =
-                            Resource.msg('error.message.username.invalid', 'forms', null);
+                            formInfo.profileForm.customer.email.error = Resource.msg('error.message.username.invalid', 'forms', null);
                         }
                     }
 
@@ -743,7 +753,6 @@ server.post(
     csrfProtection.validateAjaxRequest,
     function (req, res, next) {
         var Resource = require('dw/web/Resource');
-        var URLUtils = require('dw/web/URLUtils');
         var formErrors = require('*/cartridge/scripts/formErrors');
         var errorDetected = false;
         var updateToken = true;
@@ -760,8 +769,7 @@ server.post(
             profileForm.valid = false;
             profileForm.customer.email.valid = false;
             profileForm.customer.emailconfirm.valid = false;
-            profileForm.customer.emailconfirm.error =
-            Resource.msg('error.message.mismatch.email', 'forms', null);
+            profileForm.customer.emailconfirm.error = Resource.msg('error.message.mismatch.email', 'forms', null);
         }
 
         var result = {
@@ -933,11 +941,11 @@ server.post('DeleteProfile', function (req, res, next) {
         Transaction.wrap(function () {
             CustomerMgr.removeCustomer(currentCustomer);
         });
-        
+
         // Destroy session and clear cookies
         req.session.privacy = {};
         res.clearCookie('dwsid');
-        
+
         res.json({
             success: true,
             redirectUrl: URLUtils.url('Login-Show').toString()

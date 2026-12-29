@@ -30,8 +30,11 @@ server.append('CreateAccount', function (req, res, next) {
                 var email = data.reachFiveCache.email;
                 var password = data.reachFiveCache.password;
 
-                // Sign up customer ReachFive account with same login and password
-                var signUpResult = reachFiveService.signUp(email, password, authenticatedCustomer.profile);
+                // No Purse Identity session is opened after an order, so no login follows the creation in Transition
+                // mode. Outside Transition mode, the signup is used as before.
+                var signUpResult = reachFiveHelper.isReachFiveTransitionActive()
+                    ? reachFiveService.createProfile(email, password, authenticatedCustomer.profile)
+                    : reachFiveService.signUp(email, password, authenticatedCustomer.profile);
                 var reachFiveProviderId = reachFiveHelper.getReachFiveProviderId();
 
                 if (signUpResult.ok) {

@@ -40,7 +40,7 @@ describe('ReachfiveSession', function () {
         // we do like this because of mocking the Encoding, see, dw/crypto/Encoding from dw-api-mock
         authRespObj.id_token = `header.${JSON.stringify(authRespObj)}.signature`;
 
-        const reachfiveSession = new ReachfiveSession(authRespObj);
+        new ReachfiveSession(authRespObj); // eslint-disable-line no-new
 
         expect(session.privacy.access_token).to.equal(authRespObj.access_token);
         expect(session.privacy.refresh_token).to.equal(authRespObj.refresh_token);
@@ -66,7 +66,7 @@ describe('ReachfiveSession', function () {
 
         const reachfiveSession = new ReachfiveSession(authRespObj);
 
-        expect(session.profile_picture).to.be.undefined;
+        expect(session.profile_picture).to.equal(undefined);
         expect(reachfiveSession.access_token).to.equal(authRespObj.access_token);
         expect(reachfiveSession.refresh_token).to.equal(authRespObj.refresh_token);
         expect(reachfiveSession.provider_access_token).to.equal(authRespObj.provider_access_token);
@@ -84,7 +84,7 @@ describe('ReachfiveSession', function () {
         };
         var idToken = `header.${JSON.stringify(authRespObj)}.signature`;
         authRespObj.id_token = idToken;
-        
+
         sinon.stub(Site, 'getCurrent').returns({
             ID: 'bystub',
             customPreferences: {
@@ -118,11 +118,29 @@ describe('ReachfiveSession', function () {
         };
         var idToken = `header.${JSON.stringify(authRespObj)}.signature`;
         authRespObj.id_token = idToken;
-        
+
         const reachfiveSession = new ReachfiveSession(authRespObj);
 
-        expect(reachfiveSession.profile.firstName).to.be.undefined;
-        expect(reachfiveSession.profile.lastName).to.be.undefined;
+        expect(reachfiveSession.profile.firstName).to.equal(undefined);
+        expect(reachfiveSession.profile.lastName).to.equal(undefined);
     });
 
+    it('should keep the one-time token until it is read once', function () {
+        const reachfiveSession = new ReachfiveSession();
+
+        reachfiveSession.one_time_token = 'one-time-token';
+
+        expect(reachfiveSession.isOneTimeTkn()).to.equal(true);
+        expect(reachfiveSession.one_time_token).to.equal('one-time-token');
+        expect(reachfiveSession.isOneTimeTkn()).to.equal(false);
+    });
+
+    it('should not redirect to Purse Identity when the profile was created without one-time token', function () {
+        // signUp returns `tkn: null` when the login after the creation fails.
+        const reachfiveSession = new ReachfiveSession();
+
+        reachfiveSession.one_time_token = null;
+
+        expect(reachfiveSession.isOneTimeTkn()).to.equal(false);
+    });
 });
