@@ -26,8 +26,8 @@ preferences scope for "offline_access"`.
 
 The storefront server calls the Management API with this client: `reach5ManagementApiKey`,
 `reach5ManagementClientSecret` and `reach5ManagementScope`. In Transition mode, it creates the profile of an SFCC
-customer on Purse Identity (see [Transition mode](#transition-mode)). It also runs the account link form, profile updates, verification
-emails, user deletion and the synchronization jobs. Login does not use it.
+customer on Purse Identity (see [Transition mode](#transition-mode)). It also runs the account link form, profile
+updates, verification emails, user deletion and the synchronization jobs. Login does not use it.
 
 | Setting | Value |
 |---|---|
